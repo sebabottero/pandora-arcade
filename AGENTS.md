@@ -1,0 +1,36 @@
+# AGENTS.md
+
+Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade console. Python 3.11, plus one HTML prototype.
+
+## Commands
+- Done = this is green: `python3 -m unittest discover -s tests`
+- `build.py`, `theme.py` and `preview.py` also need Pillow. The tests do not.
+
+## Layout
+- `identify.py` → `catalog.py` → `build.py`: match titles, clean the catalog, write the card files. Run in that order.
+- `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
+- `prototipo/plantilla.html`: game manager prototype. It saves nothing.
+- `tests/`: repo rules.
+- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves. That data is not in git.
+
+## Rules
+Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
+- E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit. Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`.
+- E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
+- Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
+- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `build.py` does not block it yet. (until 2027-01-31)
+
+## Risk tiers
+| Tier | Examples | Review before merge |
+|---|---|---|
+| Low | Docs, prototype text, a test-only change | Independent reviewer report (a short one is fine) |
+| Medium | Hide rules, categories, theme, search keys | Reviewer report checked against the criteria, every criterion has a test |
+| High | Anything that writes to a card: `build.py`, backup, import | Reviewer report + the human reads the diff |
+
+Product decisions go in `docs/decisions/NNN-<topic>.md` (copy `000-template.md`).
+
+## Boundaries
+No test can check these: the reviewer does.
+- Never turn a red test green by loosening the assertion or skipping the test.
+- Do not flash or write to a real card unless asked.
+- No new dependencies without asking.
