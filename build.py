@@ -1,7 +1,8 @@
-"""Write the cleaned catalog into a console GAME folder (or an output folder). Never deletes ROMs."""
+"""Write the cleaned catalog, favourites and theme to a new or empty output folder. Never deletes ROMs.
+
+Usage: build.py GAME_DIR OUT_DIR THEME_DIR. catalog.json is read from PANDORA_DATA, else from next to this script."""
 import json,re,struct,sqlite3,shutil,os,sys,time
-from PIL import ImageFont
-H=os.path.dirname(os.path.abspath(__file__))
+H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
 ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
 LANGS=('en','sp','cn','ko','tw')
@@ -17,6 +18,9 @@ def fit(label,font):
     if font.getlength(label)<=ROWPX: return label
     while font.getlength(label+'...')>ROWPX: label=label[:-1]
     return label.rstrip(' -:')+'...'
+def load_font(game):
+    from PIL import ImageFont   # here, not at the top: the tests run without Pillow
+    return ImageFont.truetype(f'{game}/dx.en.1280x720/ttfs/{ROWFONT}',ROWSIZE)
 def order(cat):
     k=[r for r in cat if r['keep']]
     return sorted(k,key=lambda r:(not r['fav'],re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
@@ -43,11 +47,30 @@ def write_db(src,dst,games,font):
             if l in('cn','ko','tw') and r['id'] in names[l] and not r.get('added'): n=names[l][r['id']]
             c.execute(f'insert into tbl_{l}(id,name,idx) values(?,?,?)',(i,*n))
     db.commit(); c.execute('vacuum'); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; db.close()
-def build(game,out,catalog,pristine=None,theme=H+'/theme'):
-    """game: folder with the DB to start from. out: where to write (may be the same folder)."""
-    pristine=pristine or game; games=order(catalog); os.makedirs(out,exist_ok=True)
-    font=ImageFont.truetype(f'{game}/dx.en.1280x720/ttfs/{ROWFONT}',ROWSIZE)
-    tmp=out+'/games4000.db.new'; write_db(pristine+'/games4000.db',tmp,games,font)
+def check_out(game,out):
+    """Refuse an output that could touch the original card copy or the source folder. out: a real path."""
+    chain=[out]
+    while chain[-1]!=os.path.dirname(chain[-1]): chain.append(os.path.dirname(chain[-1]))
+    for safe in(os.path.expanduser('~/Documents/Pandora'),game):
+        # samefile, not text: it also catches another letter case on a disk that ignores it
+        if os.path.exists(safe) and any(os.path.exists(p) and os.path.samefile(p,safe) for p in chain):
+            raise ValueError(f'la salida está dentro de una carpeta protegida: {safe}')
+    if os.path.exists(out) and os.listdir(out): raise ValueError(f'la carpeta de salida no está vacía: {out}')
+def build(game,out,catalog,theme):
+    """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720."""
+    out=os.path.realpath(out)   # check and write the same path: ".." after a symlink is not what the text says
+    # Python 3.11 stops at a symlink loop and leaves what follows unresolved: a second pass then differs
+    if os.path.realpath(out)!=out: raise ValueError(f'la ruta de salida tiene enlaces en bucle: {out}')
+    check_out(game,out)
+    if not os.path.isfile(theme+'/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}')
+    games=order(catalog)
+    for r in games:     # the name comes from the card's DB: a "../" in it must not write elsewhere
+        d=r['copy'][1] if r.get('copy') else ''
+        # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
+        if os.path.isabs(d) or '..' in d.split('/'): raise ValueError(f'destino de copia fuera de la salida: {d}')
+    os.makedirs(out,exist_ok=True)
+    font=load_font(game)
+    tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
     cfg=b''.join(struct.pack('<4i',0,int(r['fav']),r['cfg'][2],r['cfg'][3]) for r in games)
     rec=sorted((r['recent'],i) for i,r in enumerate(games) if 'recent' in r)
     copied=[]
@@ -55,7 +78,7 @@ def build(game,out,catalog,pristine=None,theme=H+'/theme'):
         if r.get('copy'):
             s,d=r['copy']; s=s if os.path.isabs(s) else game+'/'+s
             if not os.path.exists(out+'/'+d): os.makedirs(os.path.dirname(out+'/'+d),exist_ok=True); shutil.copyfile(s,out+'/'+d); copied.append(d)
-    if os.path.isdir(theme): shutil.copytree(theme,out+'/dx.en.1280x720',dirs_exist_ok=True,copy_function=shutil.copyfile)
+    shutil.copytree(theme,out+'/dx.en.1280x720',dirs_exist_ok=True,copy_function=shutil.copyfile)
     for n,b in(('config.bin',cfg),('rcp_roms',''.join(f'{i}\n' for _,i in rec).encode())):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')
@@ -64,4 +87,4 @@ def backup(game,root=H+'/backups'):
     d=f"{root}/{time.strftime('%Y%m%d-%H%M%S')}"; os.makedirs(d)
     for f in('games4000.db','config.bin','rcp_roms','configknl.bin','gameenv.bin','bi.bin','lang'): shutil.copyfile(f'{game}/{f}',f'{d}/{f}')
     shutil.copytree(game+'/dx.en.1280x720',d+'/dx.en.1280x720',copy_function=shutil.copyfile); return d
-if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json'))))
+if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),sys.argv[3]))
