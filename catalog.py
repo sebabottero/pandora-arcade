@@ -1,25 +1,26 @@
-"""Turn identified.json into catalog.json: one entry per real game, clean title, category, favourites kept."""
+"""Turn identified.json into catalog.json: one entry per real game, clean title, category, favourites kept.
+
+Usage: catalog.py GAME_DIR [REVIEW.md]. In the review file, a line "- [x] name `id`" keeps that game visible (it can be
+played without reading) and "- [?] name `id`" keeps it visible but doubtful."""
 import json,re,struct,collections,sys,os
-H=os.path.dirname(os.path.abspath(__file__)); G=sys.argv[1]
-R=json.load(open(H+'/identified.json')); cfg=open(G+'/config.bin','rb').read()
-assert len(cfg)==16*len(R),'config.bin does not match the DB: use the original backup'
-for r in R: r['cfg']=list(struct.unpack_from('<4i',cfg,r['pos']*16)); r['fav']=r['cfg'][1]==1
-rec=[int(x) for x in open(G+'/rcp_roms') if x.strip()]
-for n,i in enumerate(rec): R[i]['recent']=n
+
 FIGHT,ACTION,SHOOT,SPORT,PUZZLE=1,2,3,4,5
-known={r['game']:r for r in R if 'title' in r and r['suffix']!='.nes'}
 ALIAS={'kof01':'kof2001','kof02':'kof2002','cth2003':'kof2002','kf2k':'kof2003','rotdn':'rotd','powerin4':'matrim','svc':'svc','wof':'wof','dino':'dino','capt':'captcomm','punisher':'punisher'}
 HACK=re.compile(r'invinc|hack|infinit|unlimit|enhanc|no harm|\bplus\b|life|strength|super version|edition|upgrade|\bboss\b|random|bullets?\b|one hit',re.I)
 MODE=re.compile(r'(p4|pb|pbt|t)$')
 TITLE={'rockman':'megaman','akumajoudracula':'castlevania','akumajoudensetsu':'castlevaniaiiidraculascurse','dracula2norointofuuin':'castlevaniaiisimonsquest','gokujoparodius':'parodius','probotector':'contra','teenagemutantheroturtles':'teenagemutantninjaturtles','pacland':'pacland'}
 for i in range(2,7): TITLE[f'rockman{i}']=TITLE[f'rockman{i}'+'x']=f'megaman{i}'
+ASIAN=re.compile(r'Japan|China|Taiwan|Asia|Hong Kong|Korea')
+WESTERN=re.compile(r'\b(USA|Europe|World|Australia|Germany|France|Spain|Italy|Sweden|UK|Brazil|Canada|Netherlands|Scandinavia)\b')
+NEEDS_READING=(('Role','RPG'),('Strategy','estrategia'),('Adventure','aventura'))
+BOARD=re.compile(r'mahjong|mah-jong|majan|shogi|shougi|\bigo\b|maque|janshi|xiangqi|chinese chess|\bjong\b|gambler jiko chuushinha',re.I)
 def clean(t):
     t=re.split(r'\s/\s',t)[0]; t=re.sub(r'\s*[\(\[].*?[\)\]]','',t); t=re.sub(r'\s+',' ',t).strip(' -')
-    m=re.match(r'^(.*?), (The|A|An)\b(.*)$',t); 
+    m=re.match(r'^(.*?), (The|A|An)\b(.*)$',t);
     return f'{m[2]} {m[1]}{m[3]}' if m else t
 def norm(t):
     k=re.sub(r'[^a-z0-9]','',clean(t).lower().replace('&','and')); k=re.sub(r'^the','',k); return TITLE.get(k,k)
-def parent(r):
+def parent(r,known):
     g=r['game']
     if r.get('parent'): return r['parent']
     for a,b in ALIAS.items():
@@ -50,62 +51,104 @@ def category(r):
         if re.search(w,n): return c
     # unidentified: trust the factory type, except "puzzle", which the vendor used as a dumping ground
     return r['type'] if r['type']!=PUZZLE and not(r['emu']==9 and r['type']==FIGHT) else ACTION
-PS={'ps04':1}
 def region(t):
     s=0
     if re.search(r'World|Euro|USA|US\b|English',t): s+=12
     if re.search(r'Japan|Korea|Asia|China|Taiwan|Hong|Hispanic',t): s-=8
     if re.search(r'bootleg|hack|prototype|\bbeta|\bset [2-9]|alt|pirate|Aftermarket|Unl|location|Virtual|GameCube',t,re.I): s-=20
     return s
-fam=collections.defaultdict(list)
-for r in R:
-    r['platform']=p=platform(r); t=r.get('title') or r['name']; r['label']=clean(t) or r['name'].strip() or r['game']
-    r['hack']=p=='NES' and 'title' not in r and bool(HACK.search(r['name'])) or p=='Arcade' and 'title' not in r
-    r['cat']=category(r); 
-    r['p4']=r['game'].endswith('p4') and r['extra'] in(3,4)
-    base=MODE.sub('',r['game']); r['mode']=not r['files'] and base!=r['game'] and any(x['game']==base for x in R) 
-    fam[(p,parent(r) if p=='Arcade' else norm(t))].append(r)
-# arcade sets with different parents but the same clean title are one game too
-def score(r):
-    t=r.get('title') or ''
-    return (r['fav'])*1000+(bool(r['files']))*300+('title' in r)*60+(not r['hack'])*50+(r.get('parent')==r['game'])*30+('recent' in r)*25+(r['extra'] in(0,1,5))*8+region(t)-(r['extra'] in(2,6))*20+(r['charge'] if 'charge' in r else 0)-r['pos']/1e5
-merged={}
-for k,v in fam.items():
-    b=max(v,key=score); merged.setdefault((k[0],norm(b.get('title') or b['name']) or k[1]),[]).extend(v)
-for k,v in merged.items():
-    b=max(v,key=score); keep={id(b)}|{id(r) for r in v if r['fav']}
-    p4=[r for r in v if r['p4']]
-    if p4: keep.add(id(max(p4,key=lambda r:(b['game'].startswith(r['game'][:-2]),score(r)))))
-    for r in v:
-        r['family']='%s|%s'%k; r['keep']=id(r) in keep
-        r['why']='' if r['keep'] else 'duplicado de '+b['label']
-for r in R:
-    if r['keep'] and not r['files'] and not r['mode'] and not r['p4']: r['keep']=False; r['why']='falta el archivo del juego'
-    if r['keep'] and r['platform']=='NES' and r['hack'] and not r['fav']: r['keep']=False; r['why']='versión hackeada / con trampas'
-    if r['p4'] and r['keep']: r['label']=merged and max(merged[tuple(r['family'].split('|',1))],key=score)['label']+' (4P)'
-# GBA files the owner added in August were assigned to the NES emulator: point them to the GBA one
-for r in R:
-    gba=[f for f in os.listdir(G+'/romssfc') if r['emu']==9 and r['suffix']=='.zip' and r['label'].startswith('Super Mario Advance') and f.startswith(r['label'][:21]) and f.endswith('.gba')]
-    if gba: r.update(emu=10,suffix='.gba',platform='GBA',files=['romsmgba/'+r['game']+'.gba'],copy=['romssfc/'+gba[0],'romsmgba/'+r['game']+'.gba'],keep=True,why='',added=True,cat=ACTION,label=r['label'].replace('_',':'))
-# variants kept side by side (several favourites) need different names
-seen=collections.defaultdict(list)
-for r in R:
-    if r['keep']: seen[r['label'].lower()].append(r)
-for v in seen.values():
-    if len(v)>1:
+def tags(t): return re.findall(r'\(([^)]*)\)',t)
+def bare(t): return re.sub(r'[^a-z0-9]','',re.sub(r'\(.*?\)|\[.*?\]','',re.split(r'\s/\s',t)[0]).lower())
+def western_names(titles):
+    """Names of the No-Intro titles released in the West."""
+    return {bare(t) for t in titles if any(WESTERN.search(x) for x in tags(t))}
+def language_rule(system,title,name,genre,fav,western,mark=''):
+    """(why it is hidden, why it is doubtful, only in Japanese or Chinese). Only NES games are judged.
+    mark is what the review file says about this game: 'x', '?' or nothing."""
+    if system!='NES': return '','',False
+    if not title:
+        return '','' if bare(name) in western else 'sin identificar, parece japonés o chino',False
+    t=tags(title)
+    if any(WESTERN.search(x) for x in t) or not any(ASIAN.search(x) for x in t): return '','',False
+    english=any('En' in re.split(r'[,+]',x) for x in t); g=genre or ''
+    why=doubt=''
+    reading=next((word for start,word in NEEDS_READING if g.startswith(start)),'')
+    if BOARD.search(title): why='mahjong, shogi o go en japonés o chino'
+    elif reading and not english:
+        if mark=='?': doubt='no es seguro que se pueda jugar sin leer'
+        else: why=reading+' en japonés o chino: hay que leer'
+    return '' if fav or mark=='x' else why,doubt,not english
+def marks(text):
+    """id -> 'x' or '?' for the marked lines of the review file."""
+    return {int(i):m.lower() for m,i in re.findall(r'^- \[([xX?])\] .*`(\d+)`\s*$',text,re.M)}
+
+def main(G,review=None):
+    H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
+    R=json.load(open(H+'/identified.json')); cfg=open(G+'/config.bin','rb').read()
+    assert len(cfg)==16*len(R),'config.bin does not match the DB: use the original backup'
+    for r in R: r['cfg']=list(struct.unpack_from('<4i',cfg,r['pos']*16)); r['fav']=r['cfg'][1]==1
+    rec=[int(x) for x in open(G+'/rcp_roms') if x.strip()]
+    for n,i in enumerate(rec): R[i]['recent']=n
+    known={r['game']:r for r in R if 'title' in r and r['suffix']!='.nes'}
+    fam=collections.defaultdict(list)
+    for r in R:
+        r['platform']=p=platform(r); t=r.get('title') or r['name']; r['label']=clean(t) or r['name'].strip() or r['game']
+        r['hack']=p=='NES' and 'title' not in r and bool(HACK.search(r['name'])) or p=='Arcade' and 'title' not in r
+        r['cat']=category(r);
+        r['p4']=r['game'].endswith('p4') and r['extra'] in(3,4)
+        base=MODE.sub('',r['game']); r['mode']=not r['files'] and base!=r['game'] and any(x['game']==base for x in R)
+        fam[(p,parent(r,known) if p=='Arcade' else norm(t))].append(r)
+    # arcade sets with different parents but the same clean title are one game too
+    def score(r):
+        t=r.get('title') or ''
+        return (r['fav'])*1000+(bool(r['files']))*300+('title' in r)*60+(not r['hack'])*50+(r.get('parent')==r['game'])*30+('recent' in r)*25+(r['extra'] in(0,1,5))*8+region(t)-(r['extra'] in(2,6))*20+(r['charge'] if 'charge' in r else 0)-r['pos']/1e5
+    merged={}
+    for k,v in fam.items():
+        b=max(v,key=score); merged.setdefault((k[0],norm(b.get('title') or b['name']) or k[1]),[]).extend(v)
+    for k,v in merged.items():
+        b=max(v,key=score); keep={id(b)}|{id(r) for r in v if r['fav']}
+        p4=[r for r in v if r['p4']]
+        if p4: keep.add(id(max(p4,key=lambda r:(b['game'].startswith(r['game'][:-2]),score(r)))))
         for r in v:
-            if r['platform']!='Arcade': r['label']+=f" ({r['platform']})"
-    v2=collections.defaultdict(list)
-    for r in v: v2[r['label']].append(r)
-    for w in v2.values():
-        for r in w[1:]: r['label']=(r['name'].strip() if r['name'].strip() not in v2 else f"{r['label']} [{r['game']}]")
-F=('id','game','suffix','emu','extra','platform','label','name','cat','type','fav','recent','keep','why','family','cfg','files','genre','copy','added')
-json.dump([{k:r[k] for k in F if k in r} for r in R],open(H+'/catalog.json','w'),ensure_ascii=False,indent=0)
-K=[r for r in R if r['keep']];C=collections.Counter
-print('total',len(R),'keep',len(K),C(r['platform'] for r in K)); print('removed',C(r['why'].split(' de ')[0] for r in R if not r['keep']))
-print('cats before',C(r['type'] for r in R),'after',C(r['cat'] for r in K),'changed among kept',sum(r['cat']!=r['type'] for r in K))
-print('favs',[r['label'] for r in K if r['fav']],len([r for r in R if r['fav']]))
-print('dup labels',[l for l,n in C(r['label'].lower() for r in K).items() if n>1][:20])
-import random;random.seed(4)
-for r in random.sample(K,45): print(r['platform'],r['cat'],r['label'],'|',r['name'],'|',r.get('genre'))
-print([ (r['label'],r['why'],r['game']) for r in random.sample([r for r in R if not r['keep']],30)])
+            r['family']='%s|%s'%k; r['keep']=id(r) in keep
+            r['why']='' if r['keep'] else 'duplicado de '+b['label']
+    for r in R:
+        if r['keep'] and not r['files'] and not r['mode'] and not r['p4']: r['keep']=False; r['why']='falta el archivo del juego'
+        if r['keep'] and r['platform']=='NES' and r['hack'] and not r['fav']: r['keep']=False; r['why']='versión hackeada / con trampas'
+        if r['p4'] and r['keep']: r['label']=merged and max(merged[tuple(r['family'].split('|',1))],key=score)['label']+' (4P)'
+    # GBA files the owner added in August were assigned to the NES emulator: point them to the GBA one
+    for r in R:
+        gba=[f for f in os.listdir(G+'/romssfc') if r['emu']==9 and r['suffix']=='.zip' and r['label'].startswith('Super Mario Advance') and f.startswith(r['label'][:21]) and f.endswith('.gba')]
+        if gba: r.update(emu=10,suffix='.gba',platform='GBA',files=['romsmgba/'+r['game']+'.gba'],copy=['romssfc/'+gba[0],'romsmgba/'+r['game']+'.gba'],keep=True,why='',added=True,cat=ACTION,label=r['label'].replace('_',':'))
+    # games only in Japanese or Chinese: hide the unreadable ones, flag the doubtful ones
+    western=western_names(re.findall(r'name "(.*?)"\n',open(H+'/meta/nes_nointro.dat',encoding='utf8',errors='replace').read()))
+    if not review: print('warning: no review file: RPG, strategy and adventure games nobody reviewed will be hidden',file=sys.stderr)
+    reviewed=marks(open(review,encoding='utf8').read()) if review else {}
+    for r in R:
+        why,r['doubt'],r['asian']=language_rule(r['platform'],r.get('title'),r['name'],r.get('genre'),r['fav'],western,reviewed.get(r['id'],''))
+        if why and r['keep']: r['keep']=False; r['why']=why
+    # variants kept side by side (several favourites) need different names
+    seen=collections.defaultdict(list)
+    for r in R:
+        if r['keep']: seen[r['label'].lower()].append(r)
+    for v in seen.values():
+        if len(v)>1:
+            for r in v:
+                if r['platform']!='Arcade': r['label']+=f" ({r['platform']})"
+        v2=collections.defaultdict(list)
+        for r in v: v2[r['label']].append(r)
+        for w in v2.values():
+            for r in w[1:]: r['label']=(r['name'].strip() if r['name'].strip() not in v2 else f"{r['label']} [{r['game']}]")
+    F=('id','game','suffix','emu','extra','platform','label','name','cat','type','fav','recent','keep','why','doubt','asian','family','cfg','files','genre','copy','added')
+    json.dump([{k:r[k] for k in F if k in r} for r in R],open(H+'/catalog.json','w'),ensure_ascii=False,indent=0)
+    K=[r for r in R if r['keep']];C=collections.Counter
+    print('total',len(R),'keep',len(K),C(r['platform'] for r in K)); print('removed',C(r['why'].split(' de ')[0] for r in R if not r['keep']))
+    print('cats before',C(r['type'] for r in R),'after',C(r['cat'] for r in K),'changed among kept',sum(r['cat']!=r['type'] for r in K))
+    print('favs',[r['label'] for r in K if r['fav']],len([r for r in R if r['fav']]))
+    print('asian',sum(r['asian'] for r in R if r['keep'] or 'japonés o chino' in r['why']),'doubtful',C(r['doubt'] for r in K if r['doubt']))
+    print('dup labels',[l for l,n in C(r['label'].lower() for r in K).items() if n>1][:20])
+    import random;random.seed(4)
+    for r in random.sample(K,45): print(r['platform'],r['cat'],r['label'],'|',r['name'],'|',r.get('genre'))
+    print([ (r['label'],r['why'],r['game']) for r in random.sample([r for r in R if not r['keep']],30)])
+
+if __name__=='__main__': main(*sys.argv[1:3])
