@@ -20,9 +20,16 @@ def staged():
 
 
 def committed():
-    """(path, blob id) for every file in any commit up to HEAD: a deleted ROM is still published."""
-    rows = [row.split(' ', 1) for row in git('rev-list', '--objects', 'HEAD').decode().splitlines()]
-    return {(row[1], row[0]) for row in rows if len(row) == 2 and row[1]}
+    """(path, blob id) for every file in any commit up to HEAD: a deleted or renamed ROM is still published."""
+    # one row per path of each commit: listing objects would name each content once and hide its other paths
+    out = git('log', '--diff-merges=separate', '--root', '--raw', '--no-renames', '--no-abbrev', '-z', '--format=', 'HEAD').decode()
+    fields = [field for field in out.split('\0') if field.strip()]
+    files = set()
+    for meta, path in zip(fields[::2], fields[1::2], strict=True):
+        _, mode, _, blob, _ = meta.split()
+        if mode != '160000' and blob.strip('0'):  # not a submodule, not a deletion
+            files.add((path, blob))
+    return files
 
 
 class Guardrails(unittest.TestCase):
