@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: test -f tests/test_guardrails.py # Python 3.11 passes when it finds 0 tests
       - run: python3 -m unittest discover -s tests
       - name: Warn on a large diff (never fails)
         if: github.event_name == 'pull_request'
