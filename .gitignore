@@ -1,0 +1,23 @@
+# Never publish: ROMs, factory art, the image key, card copies, or data built from them
+key.bin
+*.aus
+*.avi
+*.db
+*.zip
+*.7z
+*.nes
+*.gba
+*.bin
+/meta/
+/theme/
+/tarjeta-nueva/
+/backups/
+/catalog.json
+/identified.json
+/original-*.txt
+/prototipo/*.html
+!/prototipo/plantilla.html
+/capturas/
+__pycache__/
+.DS_Store
+.claude/

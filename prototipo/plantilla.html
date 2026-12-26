@@ -1,0 +1,36 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi Pandora</title>
+<style>
+:root{--bg:#0d111c;--p:#161c2c;--l:#2c3650;--t:#eef2fb;--m:#a9b4cc;--c:#40d4ff;--g:#ffcd3c;--ok:#58d68d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:17px/1.4 system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:1px solid var(--l);background:var(--p);padding:0 14px}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--c);outline-offset:2px}button:active{filter:brightness(1.4)}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px 24px;border-bottom:1px solid var(--l)}h1{font-size:22px;margin:0 auto 0 0}
+.main{background:var(--c);color:#04202b;font-weight:700;border:0;padding:0 22px;min-height:52px}
+nav button[aria-selected=true]{border-color:var(--c);color:var(--c);font-weight:700}
+main{max-width:1060px;margin:0 auto;padding:22px 24px}#q{width:100%;min-height:60px;font-size:22px;border-width:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.chips button[aria-pressed=true]{background:#123a4d;border-color:var(--c)}
+#n{color:var(--m);margin:4px 0 10px}ul{list-style:none;margin:0;padding:0}
+#list li{display:grid;grid-template-columns:52px 1fr 170px 112px;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid #1d2538}
+.s{font-size:26px;padding:0;color:#7d89a5}.s[aria-pressed=true]{color:var(--g)}small{display:block;color:var(--m);font-size:14px}
+.off b{color:var(--m);text-decoration:line-through}.empty{padding:40px;text-align:center;color:var(--m)}
+.step{background:var(--p);border:1px solid var(--l);border-radius:16px;padding:20px;margin-bottom:16px}.step h2{font-size:19px;margin:0 0 12px}
+.step h2 i{font-style:normal;display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c);color:#04202b;margin-right:10px;font-weight:700}
+.drive{display:flex;gap:12px;flex-wrap:wrap}.drive button{min-height:64px;text-align:left}.drive .on{border:2px solid var(--c)}
+#new li{display:grid;grid-template-columns:1fr 130px 210px;gap:12px;padding:10px 0;border-bottom:1px solid var(--l)}.ok{color:var(--ok)}.wa{color:var(--g)}
+@media(max-width:640px){header,main{padding:14px}#list li{grid-template-columns:48px 1fr 92px}#list select{grid-column:2/4;grid-row:2}#new li{grid-template-columns:1fr}}
+</style>
+<header><h1>Mi Pandora</h1><nav role="tablist"><button role="tab" id="t1" aria-selected="true">Mis juegos</button> <button role="tab" id="t2" aria-selected="false">Cargar desde USB</button></nav><button class="main" id="go">Guardar en la tarjeta</button></header>
+<main><section id="v1"><input id="q" type="search" aria-label="Buscar por cualquier parte del nombre" placeholder="Buscar: mario, metal, dragon…"><div class="chips" id="chips"></div><p id="n" aria-live="polite"></p><ul id="list"></ul></section>
+<section id="v2" hidden><div class="step"><h2><i>1</i>Elegí dónde están los juegos</h2><div class="drive"><button class="on">Pendrive “JUEGOS”<small>5 archivos encontrados</small></button><button>Otra carpeta…<small>del disco o la red</small></button></div></div>
+<div class="step"><h2><i>2</i>Revisá: el sistema se detecta solo</h2><ul id="new"><li><b>Sonic The Hedgehog 2</b><span>Mega Drive</span><span class="ok">✓ Listo para agregar</span><li><b>Contra Force</b><span>NES</span><span class="ok">✓ Listo para agregar</span><li><b>Super Mario Advance 4</b><span>GBA</span><span class="ok">✓ Sistema corregido (decía NES)</span><li><b>Metal Gear</b><span>NES</span><span class="wa">Ya lo tenés: se omite</span><li><b>PES 2010</b><span>PS1</span><span class="wa">Falta el archivo .bin</span></ul></div>
+<div class="step"><h2><i>3</i>Agregar</h2><button class="main">Agregar 3 juegos</button></div></section></main>
+<script>
+const D=/*DATA*/,C={1:'Peleas',2:'Acción',3:'Disparos',4:'Deportes y autos',5:'Puzzle y más'},$=i=>document.getElementById(i);let f='all',lim=60;
+const F={all:'Todos',fav:'★ Favoritos',...C,off:'Quitados'};const nz=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+function chips(){$('chips').replaceChildren(...Object.entries(F).sort((a,b)=>['all','fav','1','2','3','4','5','off'].indexOf(a[0])-['all','fav','1','2','3','4','5','off'].indexOf(b[0])).map(([k,v])=>{const b=document.createElement('button');b.textContent=v;b.ariaPressed=f==k;b.onclick=()=>{f=k;draw()};return b}))}
+function draw(){chips();const q=nz($('q').value),r=D.filter(g=>(f=='off'?!g.k:g.k&&(f=='all'||f=='fav'&&g.f||g.c==f))&&nz(g.n).includes(q));$('n').textContent=r.length.toLocaleString('es')+' juegos';
+$('list').replaceChildren(...r.slice(0,lim).map(g=>{const l=document.createElement('li');l.className=g.k?'':'off';const s=document.createElement('button');s.className='s';s.textContent='★';s.ariaPressed=!!g.f;s.ariaLabel='Favorito: '+g.n;s.onclick=()=>{g.f=!g.f;draw()};
+const t=document.createElement('div'),b=document.createElement('b'),m=document.createElement('small');b.textContent=g.n;m.textContent=g.p+(g.w?' · '+g.w:'');t.append(b,m);const c=document.createElement('select');c.ariaLabel='Categoría de '+g.n;for(const k in C)c.add(new Option(C[k],k,0,k==g.c));c.onchange=()=>{g.c=+c.value;draw()};
+const h=document.createElement('button');h.textContent=g.k?'Quitar':'Restaurar';h.onclick=()=>{g.k=!g.k;draw()};l.append(s,t,c,h);return l}));if(!r.length){const e=document.createElement('li');e.className='empty';e.style.display='block';e.textContent='No hay juegos con ese nombre. Probá con menos letras.';$('list').append(e)}}
+$('q').oninput=draw;const tab=x=>{$('v1').hidden=x;$('v2').hidden=!x;$('t1').ariaSelected=!x;$('t2').ariaSelected=x};$('t1').onclick=()=>tab(false);$('t2').onclick=()=>tab(true);$('go').onclick=()=>{$('go').textContent='Prototipo: todavía no guarda'};draw();if(location.hash=='#usb')tab(true);const p=new URLSearchParams(location.search).get('q');if(p){$('q').value=p;draw()}
+</script></html>
