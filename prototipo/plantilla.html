@@ -1,36 +1,96 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi Pandora</title>
 <style>
-:root{--bg:#0d111c;--p:#161c2c;--l:#2c3650;--t:#eef2fb;--m:#a9b4cc;--c:#40d4ff;--g:#ffcd3c;--ok:#58d68d}
+:root{--bg:#0d111c;--p:#161c2c;--l:#2c3650;--t:#eef2fb;--m:#a9b4cc;--c:#40d4ff;--g:#ffcd3c;--ok:#58d68d;--bad:#ff8f8f}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:17px/1.4 system-ui,sans-serif}
-button,select,input{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:1px solid var(--l);background:var(--p);padding:0 14px}
+button,select,input{font:inherit;color:inherit;min-height:44px;min-width:44px;border-radius:10px;border:1px solid var(--l);background:var(--p);padding:0 14px}
 button{cursor:pointer}:focus-visible{outline:3px solid var(--c);outline-offset:2px}button:active{filter:brightness(1.4)}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px 24px;border-bottom:1px solid var(--l)}h1{font-size:22px;margin:0 auto 0 0}
 .main{background:var(--c);color:#04202b;font-weight:700;border:0;padding:0 22px;min-height:52px}
+button:disabled{background:var(--l);color:#c9d1e4;cursor:not-allowed;filter:none}
 nav button[aria-selected=true]{border-color:var(--c);color:var(--c);font-weight:700}
 main{max-width:1060px;margin:0 auto;padding:22px 24px}#q{width:100%;min-height:60px;font-size:22px;border-width:2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.chips button[aria-pressed=true]{background:#123a4d;border-color:var(--c)}
 #n{color:var(--m);margin:4px 0 10px}ul{list-style:none;margin:0;padding:0}
+#hint{background:var(--p);border:1px solid var(--l);border-radius:12px;padding:14px 16px;margin:0 0 10px}#hint b{display:block;font-size:20px}
 #list li{display:grid;grid-template-columns:52px 1fr 170px 112px;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid #1d2538}
+#list li>div{min-width:0;overflow-wrap:anywhere}
 .s{font-size:26px;padding:0;color:#7d89a5}.s[aria-pressed=true]{color:var(--g)}small{display:block;color:var(--m);font-size:14px}
 .off b{color:var(--m);text-decoration:line-through}.empty{padding:40px;text-align:center;color:var(--m)}
+.tag{display:inline-block;margin-top:3px;padding:1px 8px;border:1px solid var(--g);border-radius:6px;color:var(--g);font-size:14px}
+#more{width:100%;margin-top:14px}
 .step{background:var(--p);border:1px solid var(--l);border-radius:16px;padding:20px;margin-bottom:16px}.step h2{font-size:19px;margin:0 0 12px}
 .step h2 i{font-style:normal;display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--c);color:#04202b;margin-right:10px;font-weight:700}
 .drive{display:flex;gap:12px;flex-wrap:wrap}.drive button{min-height:64px;text-align:left}.drive .on{border:2px solid var(--c)}
 #new li{display:grid;grid-template-columns:1fr 130px 210px;gap:12px;padding:10px 0;border-bottom:1px solid var(--l)}.ok{color:var(--ok)}.wa{color:var(--g)}
-@media(max-width:640px){header,main{padding:14px}#list li{grid-template-columns:48px 1fr 92px}#list select{grid-column:2/4;grid-row:2}#new li{grid-template-columns:1fr}}
+.big h2{font-size:28px;margin:0 0 8px}.big .main{margin:8px 8px 0 0}.big button{min-height:52px}
+progress{width:100%;height:22px;accent-color:var(--c)}
+#jobs{margin:14px 0}#jobs li{padding:6px 0;color:var(--m)}#jobs li.done{color:var(--ok)}#jobs li.now{color:var(--t);font-weight:700}
+.warn{border:2px solid var(--g)}.bad{border:2px solid var(--bad)}.bad h2{color:var(--bad)}
+footer{max-width:1060px;margin:0 auto;padding:8px 24px 28px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--m);font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:640px){header,main,footer{padding-left:14px;padding-right:14px}#list li{grid-template-columns:48px 1fr 108px}#list li>button:last-child{padding:0 8px}#list select{grid-column:2/4;grid-row:2}#new li{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <header><h1>Mi Pandora</h1><nav role="tablist"><button role="tab" id="t1" aria-selected="true">Mis juegos</button> <button role="tab" id="t2" aria-selected="false">Cargar desde USB</button></nav><button class="main" id="go">Guardar en la tarjeta</button></header>
-<main><section id="v1"><input id="q" type="search" aria-label="Buscar por cualquier parte del nombre" placeholder="Buscar: mario, metal, dragon…"><div class="chips" id="chips"></div><p id="n" aria-live="polite"></p><ul id="list"></ul></section>
-<section id="v2" hidden><div class="step"><h2><i>1</i>Elegí dónde están los juegos</h2><div class="drive"><button class="on">Pendrive “JUEGOS”<small>5 archivos encontrados</small></button><button>Otra carpeta…<small>del disco o la red</small></button></div></div>
-<div class="step"><h2><i>2</i>Revisá: el sistema se detecta solo</h2><ul id="new"><li><b>Sonic The Hedgehog 2</b><span>Mega Drive</span><span class="ok">✓ Listo para agregar</span><li><b>Contra Force</b><span>NES</span><span class="ok">✓ Listo para agregar</span><li><b>Super Mario Advance 4</b><span>GBA</span><span class="ok">✓ Sistema corregido (decía NES)</span><li><b>Metal Gear</b><span>NES</span><span class="wa">Ya lo tenés: se omite</span><li><b>PES 2010</b><span>PS1</span><span class="wa">Falta el archivo .bin</span></ul></div>
-<div class="step"><h2><i>3</i>Agregar</h2><button class="main">Agregar 3 juegos</button></div></section></main>
+<main>
+<div id="nocard" class="step warn" role="status" hidden><b>No hay tarjeta: por eso no se puede guardar.</b><p>Poné la microSD de la consola en la compu y buscala de nuevo. Tus cambios siguen acá.</p><button id="again">Buscar de nuevo</button></div>
+<div id="live" aria-live="polite">
+<section id="saving" class="step big" hidden><h2>Guardando en la tarjeta</h2><p><b>No saques la tarjeta</b> ni apagues la compu.</p><progress id="bar" max="4" value="1" aria-label="Progreso del guardado"></progress><ol id="jobs"></ol></section>
+<section id="failed" class="step big bad" hidden><h2>No se pudo guardar</h2><p>Falló el paso 2: copiar la lista de juegos (<code>games4000.db</code>). La tarjeta dejó de responder.</p><p><b>Tu tarjeta sigue con los juegos que tenía antes.</b> Revisá que esté bien puesta y probá de nuevo.</p><button class="main" id="retry">Reintentar</button><button id="back">Volver a mis juegos</button></section>
+<section id="saved" class="step big" hidden><h2 class="ok">Listo, ya podés sacar la tarjeta</h2><p id="savedn"></p><button id="ok">Volver a mis juegos</button></section>
+</div>
+<section id="v1"><input id="q" type="search" aria-label="Buscar por cualquier parte del nombre" placeholder="Buscar: mario, metal, dragon…"><div class="chips" id="chips"><select id="cat" aria-label="Categoría"></select></div><div id="hint" hidden></div><p id="n" aria-live="polite" tabindex="-1"></p><ul id="list"></ul><button id="more"></button></section>
+<section id="v2" hidden><div class="step"><h2><i>1</i>Elegí dónde están los juegos</h2><div class="drive"><button class="on" id="pen">Pendrive “JUEGOS”<small>5 archivos encontrados</small></button><button id="dir">Otra carpeta…<small>del disco o la red</small></button></div></div>
+<div id="nousb" class="step warn" role="status" hidden><h2>No hay juegos en esta carpeta</h2><p>Busco archivos <b>.nes</b>, <b>.zip</b> (arcade), <b>.sfc</b>, <b>.gba</b>, <b>.gbc</b>, <b>.gg</b>, <b>.gen</b> y PlayStation (<b>.bin</b> o <b>.img</b>).</p><button class="main" id="other">Elegir otra carpeta</button></div>
+<div id="found"><div class="step"><h2><i>2</i>Revisá: el sistema se detecta solo</h2><ul id="new"><li><b>Sonic The Hedgehog 2</b><span>Mega Drive</span><span class="ok">✓ Listo para agregar</span><li><b>Contra Force</b><span>NES</span><span class="ok">✓ Listo para agregar</span><li><b>Super Mario Advance 4</b><span>GBA</span><span class="ok">✓ Sistema corregido (decía NES)</span><li><b>Metal Gear</b><span>NES</span><span class="wa">Ya lo tenés: se omite</span><li><b>PES 2010</b><span>PS1</span><span class="wa">Falta el archivo .bin</span></ul></div>
+<div class="step"><h2><i>3</i>Agregar</h2><button class="main" id="add">Agregar 3 juegos</button><p id="added" role="status"></p></div></div></section></main>
+<footer>Prototipo, no guarda nada. Probar:<button data-estado="guardando">Guardando</button><button data-estado="error">Error al guardar</button><button data-estado="sin-tarjeta">Sin tarjeta</button><button data-estado="usb-vacio">USB vacío</button></footer>
 <script>
-const D=/*DATA*/,C={1:'Peleas',2:'Acción',3:'Disparos',4:'Deportes y autos',5:'Puzzle y más'},$=i=>document.getElementById(i);let f='all',lim=60;
-const F={all:'Todos',fav:'★ Favoritos',...C,off:'Quitados'};const nz=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
-function chips(){$('chips').replaceChildren(...Object.entries(F).sort((a,b)=>['all','fav','1','2','3','4','5','off'].indexOf(a[0])-['all','fav','1','2','3','4','5','off'].indexOf(b[0])).map(([k,v])=>{const b=document.createElement('button');b.textContent=v;b.ariaPressed=f==k;b.onclick=()=>{f=k;draw()};return b}))}
-function draw(){chips();const q=nz($('q').value),r=D.filter(g=>(f=='off'?!g.k:g.k&&(f=='all'||f=='fav'&&g.f||g.c==f))&&nz(g.n).includes(q));$('n').textContent=r.length.toLocaleString('es')+' juegos';
-$('list').replaceChildren(...r.slice(0,lim).map(g=>{const l=document.createElement('li');l.className=g.k?'':'off';const s=document.createElement('button');s.className='s';s.textContent='★';s.ariaPressed=!!g.f;s.ariaLabel='Favorito: '+g.n;s.onclick=()=>{g.f=!g.f;draw()};
-const t=document.createElement('div'),b=document.createElement('b'),m=document.createElement('small');b.textContent=g.n;m.textContent=g.p+(g.w?' · '+g.w:'');t.append(b,m);const c=document.createElement('select');c.ariaLabel='Categoría de '+g.n;for(const k in C)c.add(new Option(C[k],k,0,k==g.c));c.onchange=()=>{g.c=+c.value;draw()};
-const h=document.createElement('button');h.textContent=g.k?'Quitar':'Restaurar';h.onclick=()=>{g.k=!g.k;draw()};l.append(s,t,c,h);return l}));if(!r.length){const e=document.createElement('li');e.className='empty';e.style.display='block';e.textContent='No hay juegos con ese nombre. Probá con menos letras.';$('list').append(e)}}
-$('q').oninput=draw;const tab=x=>{$('v1').hidden=x;$('v2').hidden=!x;$('t1').ariaSelected=!x;$('t2').ariaSelected=x};$('t1').onclick=()=>tab(false);$('t2').onclick=()=>tab(true);$('go').onclick=()=>{$('go').textContent='Prototipo: todavía no guarda'};draw();if(location.hash=='#usb')tab(true);const p=new URLSearchParams(location.search).get('q');if(p){$('q').value=p;draw()}
+const D=/*DATA*/[],C={1:'Peleas',2:'Acción',3:'Disparos',4:'Deportes',5:'Puzzle y más'},$=i=>document.getElementById(i),num=x=>x.toLocaleString('es-AR');
+const F={all:'Todos',fav:'★ Favoritos',ocultos:'Ocultos',asiaticos:'Solo en japonés o chino',dudosos:'Dudosos'};
+/* g.r: hidden by the language rule; g.u: hidden here by the user. Other hidden games (duplicates) stay out of asiaticos */
+const IN={all:g=>g.k,fav:g=>g.k&&g.f,ocultos:g=>!g.k,asiaticos:g=>g.a&&(g.k||g.r||g.u),dudosos:g=>g.k&&g.d};
+let f='all',lim=60,timer,nocard=false;const nz=s=>s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+function el(t,text,cls){const e=document.createElement(t);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+for(const [k,v] of Object.entries(F)){const b=el('button',v);b.dataset.f=k;b.onclick=()=>{f=k;lim=60;draw()};$('cat').before(b)}
+$('cat').add(new Option('Todas las categorías',''));for(const k in C)$('cat').add(new Option(C[k],k));
+function hint(){const h=$('hint');h.replaceChildren();h.hidden=f!='ocultos'&&f!='asiaticos';if(h.hidden)return;
+ const keeps='Ocultar solo saca el juego del menú: el archivo sigue en la tarjeta.';
+ if(f=='asiaticos'){const x=D.filter(g=>g.a&&!g.k&&(g.r||g.u)),
+  groups=[['mahjong','de mahjong, shogi o go'],['RPG','RPG'],['estrategia','de estrategia'],['aventura','de aventura']].map(([start,name])=>`${num(x.filter(g=>g.r&&g.w.startsWith(start)).length)} ${name}`),
+  mine=x.filter(g=>!g.r).length;if(mine)groups.push(`${num(mine)} ${mine==1?'ocultado':'ocultados'} por vos`);
+  h.append(el('b',`Se ocultan ${num(x.length)}`),el('span',groups.join(' · ')+'. '),el('span','Primero los que oculta la regla, después el resto. '+keeps))}
+ else h.textContent=keeps}
+function row(g,i){const l=el('li','',g.k?'':'off'),s=el('button','★','s');s.ariaPressed=!!g.f;s.ariaLabel='Favorito: '+g.n;s.dataset.k='f'+i;s.onclick=()=>{g.f=!g.f;draw(s.dataset.k)};
+ const t=el('div'),c=el('select');t.append(el('b',g.n),el('small',g.p+(g.u&&!g.k&&!g.r?' · ocultado por vos':g.w?' · '+g.w:'')));if(g.d&&g.k)t.append(el('span','Dudoso: '+g.d,'tag'));
+ c.ariaLabel='Categoría de '+g.n;for(const k in C)c.add(new Option(C[k],k,0,k==g.c));c.dataset.k='c'+i;c.onchange=()=>{g.c=+c.value;draw(c.dataset.k)};
+ const h=el('button',g.k?'Ocultar':'Restaurar');h.ariaLabel=h.textContent+' '+g.n;h.dataset.k='h'+i;h.onclick=()=>{g.k=!g.k;g.u=!g.k;draw(h.dataset.k)};l.append(s,t,c,h);return l}
+function draw(focus){for(const b of $('chips').querySelectorAll('button'))b.ariaPressed=b.dataset.f==f;
+ const q=nz($('q').value),cat=$('cat').value,r=D.filter(g=>IN[f](g)&&(!cat||g.c==cat)&&nz(g.n).includes(q));
+ if(f=='asiaticos')r.sort((a,b)=>b.r-a.r);
+ hint();$('n').textContent=num(r.length)+(r.length==1?' juego':' juegos');$('list').replaceChildren(...r.slice(0,lim).map(g=>row(g,D.indexOf(g))));
+ $('more').hidden=r.length<=lim;$('more').textContent=`Mostrar más (quedan ${num(r.length-lim)})`;
+ if(!r.length)$('list').append(el('li',q?'No hay juegos con ese nombre. Probá con menos letras.':'No hay juegos en este filtro.','empty'));
+ if(focus)(document.querySelector(`[data-k="${focus}"]`)||$('n')).focus()}
+$('q').oninput=$('cat').onchange=()=>{lim=60;draw()};$('more').onclick=()=>{lim+=200;draw()};
+const tab=x=>{$('v1').hidden=x;$('v2').hidden=!x;$('t1').ariaSelected=!x;$('t2').ariaSelected=x};
+const usb=empty=>{tab(true);$('added').textContent='';$('nousb').hidden=!empty;$('found').hidden=empty;$('pen').classList.toggle('on',!empty);$('dir').classList.toggle('on',empty)};
+const JOBS=()=>['Copia de seguridad de la tarjeta',`Lista de juegos: ${num(D.filter(g=>g.k).length)} visibles`,`Favoritos: ${num(D.filter(g=>g.k&&g.f).length)}`,'Revisar que quedó bien'];
+function step(n){$('bar').value=n;$('jobs').replaceChildren(...JOBS().map((j,i)=>el('li',j+(i<n?': listo':i==n?': en curso':': falta'),i<n?'done':i==n?'now':'')))}
+/* estado: '' (normal), guardando, error, listo, sin-tarjeta, usb-vacio. "No card" is a flag of its own: it lasts
+   until "Buscar de nuevo", whatever else is on screen */
+function state(s,run){clearInterval(timer);if(s=='sin-tarjeta')nocard=true;const busy=s=='guardando',panel=busy||s=='error'||s=='listo';
+ $('saving').hidden=!busy;$('failed').hidden=s!='error';$('saved').hidden=s!='listo';$('nocard').hidden=!nocard;
+ for(const b of document.querySelectorAll('header button'))b.disabled=busy;$('go').disabled=busy||nocard;
+ $('go').textContent=busy?'Guardando…':nocard?'Guardar: falta la tarjeta':'Guardar en la tarjeta';$('go').classList.toggle('main',s!='error');
+ for(const b of document.querySelectorAll('[data-estado=guardando],[data-estado=error]'))b.disabled=nocard;
+ if(panel){$('v1').hidden=$('v2').hidden=true}else if($('v2').hidden)tab(false);
+ if(s=='usb-vacio')usb(true);
+ if(busy){let n=1;step(n);if(run)timer=setInterval(()=>{if(++n<4)return step(n);$('savedn').textContent=`${num(D.filter(g=>g.k).length)} juegos en el menú.`;state('listo')},1500)}}
+/* leaving through a tab closes the error or "listo" panel */
+$('t1').onclick=()=>{state('');tab(false)};$('t2').onclick=()=>{state('');usb(false)};$('add').onclick=()=>{$('added').textContent='Esto es un prototipo: no se agregó ningún juego.'};$('go').onclick=()=>state('guardando',true);$('retry').onclick=()=>state('guardando',true);
+$('back').onclick=$('ok').onclick=()=>state('');$('again').onclick=()=>{nocard=false;state('')};$('dir').onclick=()=>usb(true);$('other').onclick=$('pen').onclick=()=>{usb(false)};
+for(const b of document.querySelectorAll('[data-estado]'))b.onclick=()=>{state(b.dataset.estado,true);scrollTo(0,0)};
+const p=new URLSearchParams(location.search);if(p.get('q'))$('q').value=p.get('q');if(F[p.get('filtro')])f=p.get('filtro');draw();
+if(location.hash=='#usb')usb(false);if(p.get('estado'))state(p.get('estado'))
 </script></html>
