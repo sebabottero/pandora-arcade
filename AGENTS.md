@@ -10,15 +10,16 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 - `identify.py` → `catalog.py` → `build.py`: match titles, clean the catalog, write the card files. Run in that order.
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
 - `prototipo/plantilla.html`: game manager prototype. It saves nothing.
-- `tests/`: repo rules.
-- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves. That data is not in git.
+- `tests/`: repo rules and script tests.
+- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set. That data is not in git.
 
 ## Rules
 Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
 - E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit. Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`.
 - E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
+- E: `build.py` refuses to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
-- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `build.py` does not block it yet. (until 2027-01-31)
+- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. Only `build.py` blocks it: `theme.py`, `preview.py` and `backup()` do not. (until 2027-01-31)
 
 ## Risk tiers
 | Tier | Examples | Review before merge |
