@@ -5,15 +5,33 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | File | What it does |
 |---|---|
 | `identify.py` | Matches every game in the console database to its real title |
-| `catalog.py` | Removes duplicates and assigns categories |
+| `catalog.py` | Removes duplicates, assigns categories and hides NES games only in Japanese or Chinese that need reading |
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to an output folder |
 | `preview.py` | Draws simulated console screens |
 | `prototipo/plantilla.html` | Game manager prototype |
+| `prototipo/batocera.html` | Simulation of the Batocera alternative, with the same games |
+| `prototipo/armar.py` | Fills both prototypes with the catalog |
 
 ## Status
 
-Prototype. Nothing here has run on a real console yet, and there are no tests yet.
+Prototype. Nothing here has run on a real console yet.
 
-The scripts look for their data (`meta/`, `key.bin`, `catalog.json`) next to themselves.
+Tests: `python3 -m unittest discover -s tests` (standard library only).
+
+## Data folder
+
+The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`) next to themselves.
+`catalog.py`, `theme.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
+`identify.py` and `build.py` always use their own folder.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
+
+## Usage
+
+```sh
+export PANDORA_DATA=<data folder>
+python3 catalog.py <GAME folder> [review.md]                     # review marks: [x] visible, [?] visible and doubtful
+python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
+python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs Pillow and ffmpeg
+python3 prototipo/armar.py [<GAME folder> <es-theme-carbon folder>]     # the Batocera page needs ffmpeg
+```

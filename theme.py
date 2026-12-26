@@ -1,54 +1,131 @@
-"""Generate the new look for dx.en.1280x720 from the factory art. Output: theme/ (only changed files)."""
-import json,os,struct,sys,zlib
-from PIL import Image,ImageDraw,ImageFont,ImageEnhance
-H=os.path.dirname(os.path.abspath(__file__)); S=sys.argv[1]+'/dx.en.1280x720'; T=H+'/theme'; os.makedirs(T+'/aus',exist_ok=True)
+"""Generate the new look for dx.en.1280x720 from the factory art. Output: only the changed files.
+
+Usage: theme.py GAME_DIR [OUT_DIR]. The data folder (PANDORA_DATA, or next to this script) holds key.bin and
+fonts/ (Bungee and Rubik, used only inside images: the firmware keeps drawing its text with OpenSans)."""
+import json,math,os,struct,sys,zlib
+from PIL import Image,ImageDraw,ImageFont
+H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
+S=sys.argv[1]+'/dx.en.1280x720'; T=sys.argv[2] if len(sys.argv)>2 else H+'/theme'; os.makedirs(T+'/aus',exist_ok=True)
 KEY=open(H+'/key.bin','rb').read()
 xor=lambda b:(int.from_bytes(b,'big')^int.from_bytes((KEY*(len(b)//len(KEY)+1))[:len(b)],'big')).to_bytes(len(b),'big')
-def load(n,d=None):
-    b=open(f'{d or S}/aus/{n}.aus','rb').read(); w,h,c,st,_=struct.unpack_from('<5I',b,8)
+def load(n):
+    b=open(f'{S}/aus/{n}.aus','rb').read(); w,h,c,st,_=struct.unpack_from('<5I',b,8)
     return Image.frombuffer({3:'RGB',4:'RGBA'}[c],(w,h),xor(zlib.decompress(b[28:])),'raw',{3:'BGR',4:'BGRA'}[c],st,1).copy()
 def save(n,im):
     o=load(n); assert (im.size,im.mode)==(o.size,o.mode),n   # same geometry the firmware expects
     c=len(im.mode); z=zlib.compress(xor(im.tobytes('raw',{3:'BGR',4:'BGRA'}[c])),9)
     open(f'{T}/aus/{n}.aus','wb').write(b'\xffZAUSTAR'+struct.pack('<5I',im.width,im.height,c,im.width*c,len(z))+z)
-F=lambda s,n='OpenSans-Bold':ImageFont.truetype(f'{S}/ttfs/{n}.ttf',s)
-CY=(64,212,255,255); W=(255,255,255,255); GOLD=(255,205,60,255); PANEL=(16,20,34,255)
-def text(im,xy,t,f,fill=W,anchor='mm',maxw=None):
-    while maxw and f.getlength(t)>maxw: f=f.font_variant(size=f.size-1)
+
+BG=(11,14,26); YELLOW=(255,206,31); PANEL=(21,26,43); LINE=(62,74,112); WHITE=(255,255,255); SOFT=(206,214,235)
+CAT={'fight':(255,107,74),'pass':(74,222,128),'shoot':(56,189,248),'sport':(167,139,250),'puzzle':(244,114,182)}
+def font(size,name='Rubik',weight='Bold'):
+    f=ImageFont.truetype(f'{H}/fonts/{name}.ttf',size)
+    if name=='Rubik': f.set_variation_by_name(weight)
+    return f
+def text(im,xy,t,f,fill=WHITE,anchor='mm',maxw=None):
+    while maxw and f.getlength(t)>maxw: f=f.font_variant(size=f.size-1) if 'Bungee' in f.path else font(f.size-1)
     ImageDraw.Draw(im).text(xy,t,font=f,fill=fill,anchor=anchor)
-# calmer background: titles must win over the artwork
-bg=ImageEnhance.Brightness(load('main_bg')).enhance(.38); save('main_bg',bg)
-rows=Image.new('RGBA',(580,640)); d=ImageDraw.Draw(rows)
-for i in range(10): d.rounded_rectangle((2,i*64+4,572,i*64+58),12,fill=(16,20,34,225 if i%2 else 200))
+def canvas(n): return Image.new('RGBA',load(n).size)
+def panel(im,box,radius=16,fill=PANEL,line=LINE,width=2):
+    ImageDraw.Draw(im).rounded_rectangle(box,radius,fill=fill,outline=line,width=width)
+def stamp(im,xy,mask,color):
+    """Paint color through the mask."""
+    layer=Image.new('RGBA',mask.size,color+(0,)); layer.putalpha(mask); im.alpha_composite(layer,xy)
+def star(size,color):
+    big=Image.new('RGBA',(size*4,size*4)); c=size*2
+    pts=[(c+(c if i%2==0 else c*.45)*math.sin(i*math.pi/5),c-(c if i%2==0 else c*.45)*math.cos(i*math.pi/5)) for i in range(10)]
+    ImageDraw.Draw(big).polygon(pts,fill=color); return big.resize((size,size),Image.LANCZOS)
+
+# flat background (14 screens share it) and quiet rows
+save('main_bg',Image.new('RGB',(1280,720),BG))
+rows=canvas('select_bg')
+for i in range(10): panel(rows,(2,i*64+4,572,i*64+58),10,(20,25,41),None,0)
 save('select_bg',rows)
-for i in range(1,9):
-    r=Image.new('RGBA',(580,64)); a=min(i-1,9-i)
-    ImageDraw.Draw(r).rounded_rectangle((2,5,572,59),12,fill=(20,84+a*6,170+a*8,130),outline=CY,width=4); save(f'select_0{i}',r)
-TILES=[('class_latest','Recientes'),('class_search','Buscar'),('class_3d','Favoritos'),('class_3p4p','3-4 jugadores'),('class_type_fight','Peleas'),('class_type_pass','Acción'),('class_type_shoot','Disparos'),('class_type_sport','Deportes y autos'),('class_type_puzzle','Puzzle y más')]
-star=ImageFont.truetype(f'{S}/ttfs/wqy-microhei.ttc',104)
-def tile(name,label,on):
-    src=load(name); im=Image.new('RGBA',src.size); d=ImageDraw.Draw(im)
-    d.rounded_rectangle((17,17,169,169),20,fill=(22,92,180,255) if on else (30,36,56,255),outline=CY if on else (58,68,98,255),width=5 if on else 2)
-    if name=='class_3d': d.text((93,76),'★',font=star,fill=GOLD,anchor='mm')
+for i in range(1,9):   # the animation only breathes a little
+    r=canvas(f'select_0{i}'); k=1-min(i-1,9-i)*.012
+    panel(r,(2,5,572,59),10,tuple(int(v*k) for v in YELLOW),None,0); save(f'select_0{i}',r)
+
+def tinted(src,color,floor):
+    """A factory pictogram in one colour; its own light and shade stay, so a ball still looks like a ball."""
+    a=src.getchannel('A'); light=src.convert('L')
+    seen=[v for v,o in zip(light.tobytes(),a.tobytes()) if o>200]; lo,hi=min(seen),max(seen)
+    shade=light.point(lambda v:int(255*(floor+(1-floor)*min(1,max(0,(v-lo)/max(1,hi-lo))))))
+    out=Image.new('RGBA',src.size)
+    if color==BG:   # dark on the yellow row: shade goes to transparency, not to a lighter colour
+        stamp(out,(0,0),Image.composite(shade,Image.new('L',src.size),a.point(lambda v:255 if v>60 else 0)),BG)
+    else: stamp(out,(0,0),a,(0,0,0)); out=Image.composite(Image.merge('RGBA',[*(shade.point(lambda s,c=c:s*c//255) for c in color),a]),out,a)
+    return out
+for cat,color in [*CAT.items(),('add',SOFT)]:
+    src=load(f'icon_01_{cat}')
+    save(f'icon_01_{cat}',tinted(src,color,.55)); save(f'icon_02_{cat}',tinted(src,BG,.7))
+fav=canvas('icon_fav'); badge=Image.new('RGBA',(120,120)); ImageDraw.Draw(badge).ellipse((0,0,119,119),fill=BG+(255,))
+fav.alpha_composite(badge.resize((30,30),Image.LANCZOS),(1,0)); fav.alpha_composite(star(22,YELLOW),(5,3)); save('icon_fav',fav)
+
+# menu: the selected tile is solid yellow with dark text
+TILES=[('class_latest','Recientes',SOFT),('class_search','Buscar',SOFT),('class_3d','Favoritos',YELLOW),('class_3p4p','3-4 jugadores',SOFT),
+       ('class_type_fight','Peleas',CAT['fight']),('class_type_pass','Acción',CAT['pass']),('class_type_shoot','Disparos',CAT['shoot']),
+       ('class_type_sport','Deportes',CAT['sport']),('class_type_puzzle','Puzzle',CAT['puzzle'])]
+def tile(name,label,color,on):
+    im=canvas(name); ink=BG if on else color
+    panel(im,(19,19,167,167),20,YELLOW if on else (32,39,62),YELLOW if on else LINE)
+    if name=='class_3d': im.alpha_composite(star(84,ink),(51,34))
     else:   # keep the factory pictogram: lift it off its dark tile by brightness
-        ic=src.crop((30,20,156,122)); m=ic.convert('RGB').convert('HSV').split()[2].point(lambda v:max(0,min(255,int((v-70)*2.6))))
-        im.paste(ic,(30,24),m)
-    text(im,(93,144),label,F(21),maxw=140); return im
-panel=load('class_bg'); p=Image.new('RGBA',panel.size); ImageDraw.Draw(p).rounded_rectangle((2,2,527,523),22,fill=PANEL,outline=(58,68,98,255),width=2)
-for i,(n,l) in enumerate(TILES):
-    save(n,tile(n,l,True)); t=tile(n,l,False); p.alpha_composite(t,(12+154*(i%3),8+158*(i//3)))
-save('class_bg',p)
-def tip(n,label):
-    o=load(n); im=Image.new('RGBA',o.size); im.paste(o.crop((0,0,50,36)),(0,0)); text(im,(56,18),label,F(20),anchor='lm',maxw=o.width-60); save(n,im)
-tip('main_tip_function','Buscar / Menú'); tip('main_tip_help','Ayuda'); tip('main_tip_enter','Jugar')
-for n in('main_help_exitmenu','main_help_pause','main_help_start_3s','main_help_start_coin'):
-    im=Image.new('RGBA',(561,346)) if load(n).mode=='RGBA' else Image.new('RGB',(561,346)); d=ImageDraw.Draw(im); d.rounded_rectangle((2,2,558,343),18,fill=PANEL[:len(im.mode)],outline=(58,68,98),width=2)
-    ex={'main_help_exitmenu':'mantené 1P START 3 seg','main_help_pause':'botón PAUSA','main_help_start_3s':'mantené 1P START 3 seg','main_help_start_coin':'1P START + MONEDA'}[n]
-    for j,(a,b) in enumerate((('Elegir juego','palanca arriba / abajo'),('Cambiar página','palanca izq. / der.'),('Jugar','botón A'),('Buscar y categorías','1P START'),('Salir del juego',ex))):
-        text(im,(28,48+j*62),a,F(24),fill=CY[:len(im.mode)],anchor='lm'); text(im,(532,48+j*62),b,F(22,'OpenSans-Semibold'),anchor='rm',fill=W[:len(im.mode)])
+        ic=load(name).crop((30,20,156,122)).convert('RGB')
+        mask=ic.convert('HSV').split()[2].point(lambda v:max(0,min(255,int((v-70)*2.6))))
+        light=ic.convert('L').point(lambda v:min(255,int(255*(.35+.65*v/200))))
+        stamp(im,(30,24),Image.composite(light,Image.new('L',ic.size),mask),ink)
+    text(im,(93,144),label,font(22),BG if on else WHITE,maxw=140); return im
+menu=canvas('class_bg'); panel(menu,(2,2,527,523),22,(16,21,37))
+for i,(n,label,color) in enumerate(TILES):
+    save(n,tile(n,label,color,True)); menu.alpha_composite(tile(n,label,color,False),(12+154*(i%3),8+158*(i//3)))
+save('class_bg',menu)
+
+# header: the firmware writes the numbers at x=140 (time) and x=145 (page) inside these images
+for n,label,icon in (('main_time','TIEMPO',50),('main_page','PÁGINA',52)):
+    im=canvas(n); im.paste(load(n).crop((0,0,icon,44)),(0,0)); text(im,(icon+2,23),label,font(21),anchor='lm',maxw=134-icon-2); save(n,im)
+# only x 40..530 and y 20.. show: beyond that the logo sticks out behind the menu panel or off screen
+logo=canvas('main_logo_1280x720'); text(logo,(235,82),'PANDORA',font(64,'Bungee'),YELLOW,maxw=380); save('main_logo_1280x720',logo)
+for n,inner in (('main_video',(9,13,550,331)),('main_coin_bg',None)):
+    im=canvas(n); panel(im,(2,2,im.width-3,im.height-3))
+    if inner: ImageDraw.Draw(im).rectangle(inner,fill=(0,0,0,255))
     save(n,im)
-save('font_3d',Image.new('RGBA',(118,42)))   # favourites already show the factory star
+def tip(n,label):
+    o=load(n); im=Image.new('RGBA',o.size); im.paste(o.crop((0,0,50,36)),(0,0)); text(im,(56,18),label,font(19),anchor='lm',maxw=o.width-60); save(n,im)
+tip('main_tip_function','Buscar / Menú'); tip('main_tip_help','Ayuda'); tip('main_tip_enter','Jugar')
+free=canvas('main_freeplay'); text(free,(free.width//2,20),'JUEGO LIBRE',font(24),maxw=free.width-12); save('main_freeplay',free)
+for n,leave in (('main_help_exitmenu','mantené 1P START 3 seg'),('main_help_pause','botón PAUSA'),
+                ('main_help_start_3s','mantené 1P START 3 seg'),('main_help_start_coin','1P START + MONEDA')):
+    o=load(n); im=Image.new('RGBA',o.size,BG+(255,) if o.mode=='RGB' else (0,0,0,0)); panel(im,(2,2,o.width-3,o.height-3))
+    for j,(a,b) in enumerate((('Elegir juego','palanca arriba / abajo'),('Cambiar página','palanca izq. / der.'),('Jugar','botón A'),('Buscar y categorías','1P START'),('Salir del juego',leave))):
+        text(im,(28,48+j*62),a,font(23),YELLOW,'lm'); text(im,(532,48+j*62),b,font(19,weight='Medium'),anchor='rm',maxw=270)
+    save(n,im.convert(o.mode))
+
+# keyboard: search_bg holds the keys, char_select_* is the highlighted key that the firmware puts over them
+info=json.load(open(S+'/main_class_menu_screen_info.json'))
+board=next(w for w in info['widgets'] if w.get('name')=='keyboard')
+def glyph(key):
+    """Trash, space and delete: reuse the factory pictogram."""
+    return load(key).crop((5,5,49,49)).convert('L').point(lambda v:max(0,min(255,(v-120)*3)))
+keys=canvas('search_bg'); panel(keys,(1,1,559,350))
+panel(keys,(31,17,529,63),10,(4,6,12))
+lens=ImageDraw.Draw(keys); lens.ellipse((494,28,512,46),outline=SOFT,width=4); lens.line((509,43,520,54),fill=SOFT,width=5)
+for i,(path,char) in enumerate(zip(board['key_grid_imgs'],board['key_grid_chars'],strict=True)):
+    name=os.path.basename(path)[:-4]; col,row=i%board['key_grid_cols'],i//board['key_grid_cols']
+    special=name.split('_')[-1] in('delall','del','space')
+    # 44 px faces placed so that the 54 px highlight covers them whole
+    x,y=36+col*50,87+row*50; panel(keys,(x,y,x+43,y+43),7,(48,58,90),(128,142,190))
+    on=canvas(name); panel(on,(0,0,53,53),9,YELLOW,WHITE)
+    if special: stamp(keys,(x,y),glyph(name),WHITE); stamp(on,(5,5),glyph(name),BG)
+    else: text(keys,(x+22,y+23),char or '.',font(30)); text(on,(27,28),char or '.',font(38),BG)
+    save(name,on)
+panel(keys,(33,288,525,326),9,(48,58,90),(128,142,190)); text(keys,(279,308),'BUSCAR',font(24)); save('search_bg',keys)
+enter=canvas('char_select_enter'); panel(enter,(3,0,495,38),9,YELLOW,WHITE); text(enter,(249,20),'BUSCAR',font(26),BG); save('char_select_enter',enter)
+
+save('font_3d',canvas('font_3d'))   # favourites already show the star
 j=json.load(open(S+'/info.json')); f=j['graphics']['fonts']
-for k in('name_select','name_unselect'): f[k].update(path='res/ttfs/OpenSans-Semibold.ttf',size=25,r=255 if k=='name_select' else 222,g=255 if k=='name_select' else 228,b=255 if k=='name_select' else 240)
-for k in('id_select','id_unselect'): f[k].update(path='res/ttfs/OpenSans-Semibold.ttf',size=19,r=150,g=170,b=205)
+def paint(k,rgb,**kw): f[k].update(r=rgb[0],g=rgb[1],b=rgb[2],**kw)
+# build.py measures the titles with OpenSans-Semibold 25
+paint('name_select',BG,path='res/ttfs/OpenSans-Semibold.ttf',size=25); paint('name_unselect',SOFT,path='res/ttfs/OpenSans-Semibold.ttf',size=25)
+paint('id_select',(70,50,0),path='res/ttfs/OpenSans-Semibold.ttf',size=19); paint('id_unselect',(150,166,205),path='res/ttfs/OpenSans-Semibold.ttf',size=19)
+paint('search_char',WHITE)
 json.dump(j,open(T+'/info.json','w'),indent=2)
