@@ -5,7 +5,8 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | File | What it does |
 |---|---|
 | `identify.py` | Matches every game in the console database to its real title |
-| `catalog.py` | Removes duplicates, shows Western names, sorts by genre (`classics.py` sets the buttons) and hides NES games only in Japanese or Chinese that need reading |
+| `catalog.py` | Removes duplicates and repeats (`repeats.py`), shows Western names, sorts by genre (`classics.py` sets the buttons) and hides NES games only in Japanese or Chinese that need reading |
+| `repeats.py` | The rows of repeated games that `catalog.py` hides, applied by `catalog.py` |
 | `classics.py` | The lists of classics behind the category buttons, applied by `build.py` |
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to a new or empty output folder |
@@ -30,9 +31,17 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 
 ### Category buttons
 
-`build.py` puts each game under one button with `classics.py`: Deportes, Peleas, Arcade 80s, Naves and Consola are lists
+`build.py` puts each game under one button with `classics.py`: Arcade, Naves, Peleas, Beat 'em up and Deportes are lists
 of catalog ids, and Otros holds the rest (and Deportes too). `theme.py` draws the buttons with the PNG files in `icons/`
-(Fluent Emoji, MIT). See `docs/decisions/003-classic-categories.md`.
+(Fluent Emoji, MIT): `joystick`, `rocket`, `martial_arts_uniform`, `boxing_glove`, `trophy` and `package`.
+See `docs/decisions/004-repeats-and-categories.md`.
+
+### Repeated games
+
+`repeats.py` names each row by catalog id and factory set name. `catalog.py` hides the repeats (`HIDE`), shows rows its
+other steps hid by mistake (`SHOW`) and moves or removes favourite marks (`STAR`, `UNSTAR`). The kept row is also found
+by the names of the rows it hides, as far as the search key has room. `catalog.py` stops, writing nothing, if a row does not
+match, if a kept row is also hidden by the list, or if a kept row is not visible.
 
 ### Western names
 
@@ -48,7 +57,7 @@ the Japanese one is cut at a whole word.
 
 ```sh
 export PANDORA_DATA=<data folder>
-python3 catalog.py <GAME folder> [review.md]                     # review marks: [x] visible, [?] visible and doubtful
+python3 catalog.py <GAME folder> <review.md>                     # review marks: [x] visible, [?] visible and doubtful
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs Pillow and ffmpeg

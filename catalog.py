@@ -1,9 +1,11 @@
 """Turn identified.json into catalog.json: one entry per real game, clean title, category, favourites kept.
 
-Usage: catalog.py GAME_DIR [REVIEW.md]. In the review file, a line "- [x] name `id`" keeps that game visible (it can be
+Usage: catalog.py GAME_DIR REVIEW.md. In the review file, a line "- [x] name `id`" keeps that game visible (it can be
 played without reading) and "- [?] name `id`" keeps it visible but doubtful.
-meta/western_names.tsv in the data folder lists the games shown under their Western name."""
+meta/western_names.tsv in the data folder lists the games shown under their Western name, and repeats.py the rows
+hidden as repeats of another."""
 import json,re,struct,collections,sys,os
+import build,repeats
 
 FIGHT,ACTION,SHOOT,SPORT,PUZZLE=1,2,3,4,5
 ALIAS={'kof01':'kof2001','kof02':'kof2002','cth2003':'kof2002','kf2k':'kof2003','rotdn':'rotd','powerin4':'matrim','svc':'svc','wof':'wof','dino':'dino','capt':'captcomm','punisher':'punisher'}
@@ -98,6 +100,36 @@ def marks(text):
     """id -> 'x' or '?' for the marked lines of the review file."""
     return {int(i):m.lower() for m,i in re.findall(r'^- \[([xX?])\] .*`(\d+)`\s*$',text,re.M)}
 
+def apply_repeats(R):
+    """One row per game, from repeats.py. It stops if the list does not fit these rows. The kept row takes the label and
+    alt names of the rows it hides, so the search still finds them (but never at the cost of its own name typed without
+    spaces), and the favourite mark of any of them."""
+    rows={r['id']:r for r in R}
+    def row(key):
+        i,game=key; r=rows.get(i)
+        if not r or r['game']!=game: raise ValueError(f'repeats.py: game {i} is not {game!r}')
+        return r
+    for r in map(row,repeats.SHOW): r.update(keep=True,why='')
+    stars=[(row(a),row(b)) for a,b in repeats.STAR.items()]
+    for old,new in stars: old['fav'],new['fav']=False,True
+    for r in map(row,repeats.UNSTAR): r['fav']=False
+    pairs=[(row(a),row(b)) for a,b in repeats.HIDE.items()]
+    hidden={r['id'] for r,_ in pairs}
+    for _,kept in pairs+stars:
+        if kept['id'] in hidden: raise ValueError(f"repeats.py: chain, game {kept['id']} is kept and hidden")
+        if not kept['keep']: raise ValueError(f"repeats.py: the kept game is not visible: {kept['id']} ({kept['why']})")
+    names=collections.defaultdict(list)
+    for r,kept in sorted(pairs,key=lambda p:'title' not in p[0]):   # titles before factory names
+        r.update(keep=False,why='duplicado de '+kept['label']); kept['fav']|=r['fav']
+        names[kept['id']]+=[r['label'].removesuffix(' (4P)'),*r.get('alt',())]
+    for i,found in names.items():
+        label=rows[i]['label']; alt=list(rows[i].get('alt',()))
+        glued=build.searchkey(label,limit=999).split()[0]   # with room to spare, the key starts with it
+        holds=lambda names:build.searchkey(label,names).startswith(glued)
+        for n in found:
+            if n!=label and n not in alt and (holds([*alt,n]) or not holds(alt)): alt.append(n)
+        if alt: rows[i]['alt']=alt
+
 def main(G,review=None):
     H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
     R=json.load(open(H+'/identified.json')); cfg=open(G+'/config.bin','rb').read()
@@ -146,11 +178,11 @@ def main(G,review=None):
         if gba: r.update(emu=10,suffix='.gba',platform='GBA',files=['romsmgba/'+r['game']+'.gba'],copy=['romssfc/'+gba[0],'romsmgba/'+r['game']+'.gba'],keep=True,why='',added=True,cat=ACTION,label=r['label'].replace('_',':'))
     # games only in Japanese or Chinese: hide the unreadable ones, flag the doubtful ones
     western=western_names(re.findall(r'name "(.*?)"\n',open(H+'/meta/nes_nointro.dat',encoding='utf8',errors='replace').read()))
-    if not review: print('warning: no review file: RPG, strategy and adventure games nobody reviewed will be hidden',file=sys.stderr)
     reviewed=marks(open(review,encoding='utf8').read()) if review else {}
     for r in R:
         why,r['doubt'],r['asian']=language_rule(r['platform'],r.get('title'),r['name'],r.get('genre'),r['fav'],western,reviewed.get(r['id'],''))
         if why and r['keep']: r['keep']=False; r['why']=why
+    apply_repeats(R)
     # variants kept side by side (several favourites) need different names
     seen=collections.defaultdict(list)
     for r in R:
@@ -175,4 +207,7 @@ def main(G,review=None):
     for r in random.sample(K,45): print(r['platform'],r['cat'],r['label'],'|',r['name'],'|',r.get('genre'))
     print([ (r['label'],r['why'],r['game']) for r in random.sample([r for r in R if not r['keep']],30)])
 
-if __name__=='__main__': main(*sys.argv[1:3])
+if __name__=='__main__':
+    # without it, games that repeats.py keeps are hidden by the language rule
+    if len(sys.argv)<3: sys.exit('usage: catalog.py GAME_DIR REVIEW.md (the review file is required)')
+    main(*sys.argv[1:3])
