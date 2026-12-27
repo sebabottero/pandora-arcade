@@ -1,7 +1,13 @@
-"""The rule that hides NES games only in Japanese or Chinese. Standard library only, no data files."""
+"""The NES language rule and the Western names list. Standard library only, fake data folders in temp."""
+import contextlib
+import io
+import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import catalog  # noqa: E402
@@ -19,6 +25,62 @@ READING = (('Final Fantasy (Japan)', 'Role-playing (RPG)', RPG), ('Daisenryaku (
 
 def rule(title, genre=None, name='', platform='NES', fav=False, mark=''):
     return catalog.language_rule(platform, title, name or title or '', genre, fav, WESTERN, mark)
+
+def record(id, title=None, name='', emu=9, genre='Platform', files=True, **more):
+    """A row of identified.json. The game is named after its id."""
+    r = dict(id=id, pos=0, game=f'g{id}', suffix='.nes' if emu == 9 else '.zip', emu=emu, extra=0, type=2,
+             name=name or title, genre=genre, files=[f'roms/g{id}'] if files else [], **more)
+    return dict(r, title=title) if title else r
+
+
+# main() prints samples of 45 visible and 30 hidden games: these fill them. The first one takes the "recent" mark
+FILLER = [record(1000 + i, f'Filler {i} (USA)', files=i < 45) for i in range(75)]
+GAMES = [record(1, 'Rockman 3 - Dr. Wily no Saigo! (Japan)'),
+         record(2, name='Rockman 3- dr.wily the end o'),
+         record(3, 'Ghosts\'n Goblins (USA)'),
+         record(4, 'Makaimura (Japan)'),
+         record(5, 'Makaimura (Japan) (Pirate)'),
+         record(6, name='Makaimura'),
+         record(7, 'Argos no Senshi (Japan)'),
+         record(8, 'Ys (Japan)', genre='Role-playing (RPG)'),
+         record(9, 'Jungle King (Japan)', emu=0, parent='junglek'),
+         record(10, 'Jungle Hunt (US)', emu=0, parent='other'),
+         record(11, 'Ys (Japan)', emu=7),
+         record(12, 'Ys The Vanished Omens (USA)', emu=7),
+         record(13, 'Jungle King (Japan)'),
+         record(14, 'Jungle Hunt (USA)'),
+         record(15, 'Rygar (USA)'),
+         record(16, name='Argus vendor copy'),
+         record(17, 'Argos no Kyoushi (Japan)')]
+NAMES = [(1, 'Rockman 3 - Dr. Wily no Saigo!', 'Mega Man 3', 'mame'),
+         (2, 'Rockman 3- dr.wily the end o', 'Mega Man 3', 'hand'),
+         (4, 'Makaimura', 'Ghosts\'n Goblins', 'mame'),
+         (8, 'Ys', 'Ys The Vanished Omens', 'mame'),
+         (9, 'Jungle King', 'Jungle Hunt', 'hand'),
+         (16, 'Argus vendor copy', 'Rygar', 'hand'),
+         (17, 'Argos no Kyoushi', 'Rygar', 'mame')]
+
+
+def data_folder(folder, names=NAMES):
+    """identified.json and meta/ in folder. names: the rows of the Western names list, None for no list."""
+    (folder / 'meta').mkdir(parents=True)
+    records = [dict(r, pos=pos) for pos, r in enumerate(FILLER + GAMES)]
+    (folder / 'identified.json').write_text(json.dumps(records))
+    (folder / 'meta' / 'nes_nointro.dat').write_text('')
+    if names is not None:
+        rows = ''.join('\t'.join(map(str, row)) + '\n' for row in names)
+        (folder / 'meta' / 'western_names.tsv').write_text('# id, current, Western, source\n' + rows)
+    return records
+
+
+def run_catalog(data, game):
+    """catalog.main() as the command line runs it, without its report. game has config.bin and rcp_roms."""
+    (game / 'romssfc').mkdir(exist_ok=True)
+    with mock.patch.dict(os.environ, {'PANDORA_DATA': str(data)}), contextlib.redirect_stdout(io.StringIO()), \
+            contextlib.redirect_stderr(io.StringIO()):
+        catalog.main(str(game))
+    return {r['id']: r for r in json.loads((data / 'catalog.json').read_text())}
+
 
 class LanguageRule(unittest.TestCase):
     def test_board_games_are_hidden(self):
@@ -89,6 +151,89 @@ class ReviewFile(unittest.TestCase):
         text = ('## RPG: 1 visibles\n- [x] Family Mahjong `3296`\n- [ ] Morita Shougi `4136`\n- [?] Willow (NES) `5645`\n'
                 '- [X] Akira `2541`\n`[x]` se puede, `[?]` no es seguro `9999`\n')
         self.assertEqual(catalog.marks(text), {3296: 'x', 5645: '?', 2541: 'x'})
+
+
+class WesternNames(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+
+    def run_main(self, names=NAMES):
+        data, game = self.temp / 'data', self.temp / 'game'
+        records = data_folder(data, names)
+        game.mkdir()
+        (game / 'config.bin').write_bytes(bytes(16 * len(records)))
+        (game / 'rcp_roms').write_text('0\n')
+        return run_catalog(data, game)
+
+    def test_a_listed_game_shows_only_its_western_name_and_keeps_the_japanese_one(self):
+        game = self.run_main()[1]
+        self.assertEqual((game['label'], game['keep']), ('Mega Man 3', True))
+        # its own name first, then the one of the copy it replaces
+        self.assertEqual(game['alt'], ['Rockman 3 - Dr. Wily no Saigo!', 'Rockman 3- dr.wily the end o'])
+
+    def test_a_listed_copy_is_hidden_as_a_duplicate(self):
+        copy = self.run_main()[2]
+        self.assertEqual((copy['keep'], copy['why']), (False, 'duplicado de Mega Man 3'))
+
+    def test_an_unlisted_game_keeps_its_name(self):
+        game = self.run_main()[7]
+        self.assertEqual((game['label'], game['keep']), ('Argos no Senshi', True))
+        self.assertNotIn('alt', game)
+
+    def test_the_western_game_already_listed_stays_and_collects_the_japanese_names(self):
+        games = self.run_main()
+        self.assertEqual((games[3]['label'], games[3]['keep'], games[3]['alt']),
+                         ('Ghosts\'n Goblins', True, ['Makaimura']))
+        self.assertEqual({games[i]['family'] for i in (3, 4, 5, 6)}, {'NES|ghostsngoblins'})
+        # the listed one, the pirate with the same clean title and the untitled copy all stay hidden
+        self.assertEqual([games[i]['keep'] for i in (4, 5, 6)], [False] * 3)
+
+    def test_a_game_with_the_same_clean_title_but_not_listed_is_not_renamed(self):
+        games = self.run_main()
+        self.assertEqual([games[i]['label'] for i in (5, 6)], ['Makaimura'] * 2)
+
+    def test_the_language_rule_still_reads_the_original_title(self):
+        game = self.run_main()[8]
+        self.assertEqual((game['label'], game['keep'], game['why']), ('Ys The Vanished Omens', False, RPG))
+
+    def test_an_arcade_row_only_renames(self):
+        games = self.run_main()
+        self.assertEqual([games[i]['keep'] for i in (9, 10)], [True, True])
+        self.assertEqual(games[9]['alt'], ['Jungle King'])
+        self.assertTrue(games[9]['label'].startswith('Jungle'))
+        self.assertNotEqual(games[9]['family'], games[10]['family'])
+
+    def test_the_name_of_an_identified_game_comes_before_the_one_of_a_loose_copy(self):
+        game = self.run_main()[15]   # the Western copy stays, and the loose one is read before the identified one
+        self.assertEqual((game['keep'], game['alt']), (True, ['Argos no Kyoushi', 'Argus vendor copy']))
+
+    def test_a_renamed_nes_name_does_not_merge_games_of_another_system(self):
+        games = self.run_main()
+        self.assertEqual([games[i]['keep'] for i in (11, 12)], [True, True])
+        self.assertEqual([games[i]['family'] for i in (11, 12)], ['PS1|ys', 'PS1|ysthevanishedomens'])
+
+    def test_a_renamed_arcade_name_does_not_merge_nes_games(self):
+        games = self.run_main()
+        self.assertEqual([games[i]['keep'] for i in (13, 14)], [True, True])
+        self.assertEqual([games[i]['family'] for i in (13, 14)], ['NES|jungleking', 'NES|junglehunt'])
+
+    def test_a_missing_list_or_a_row_that_does_not_match_stops_before_writing(self):
+        for name, names, message in (
+                ('missing', None, 'western_names.tsv'),
+                ('unknown', [(999, 'Makaimura', 'Ghosts', 'mame')], 'line 2.*999'),
+                ('wrong', [(4, 'Makaimura 2', 'Ghosts', 'mame')], 'line 2.*Makaimura 2.*Makaimura'),
+                ('short', [(4, 'Makaimura', 'Ghosts')], 'line 2'),
+                ('empty', [(4, 'Makaimura', '', 'mame')], 'line 2'),
+                ('twice', [NAMES[0], NAMES[0]], 'line 3')):
+            with self.subTest(name):
+                self.temp = self.temp / name
+                self.temp.mkdir()
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_main(names)
+                self.assertFalse((self.temp / 'data' / 'catalog.json').exists())
+                self.temp = self.temp.parent
 
 
 if __name__ == '__main__':

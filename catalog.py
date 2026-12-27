@@ -1,7 +1,8 @@
 """Turn identified.json into catalog.json: one entry per real game, clean title, category, favourites kept.
 
 Usage: catalog.py GAME_DIR [REVIEW.md]. In the review file, a line "- [x] name `id`" keeps that game visible (it can be
-played without reading) and "- [?] name `id`" keeps it visible but doubtful."""
+played without reading) and "- [?] name `id`" keeps it visible but doubtful.
+meta/western_names.tsv in the data folder lists the games shown under their Western name."""
 import json,re,struct,collections,sys,os
 
 FIGHT,ACTION,SHOOT,SPORT,PUZZLE=1,2,3,4,5
@@ -20,6 +21,21 @@ def clean(t):
     return f'{m[2]} {m[1]}{m[3]}' if m else t
 def norm(t):
     k=re.sub(r'[^a-z0-9]','',clean(t).lower().replace('&','and')); k=re.sub(r'^the','',k); return TITLE.get(k,k)
+def title_label(r): return clean(r.get('title') or r['name']) or r['name'].strip() or r['game']
+def renames(path,R):
+    """id -> Western name. A row is: id, current name, Western name, source. The first two must match one game."""
+    if not os.path.exists(path): raise ValueError(f'the Western names list is missing: {path}')
+    current={r['id']:title_label(r) for r in R}; out={}
+    for n,line in enumerate(open(path,encoding='utf8').read().splitlines(),1):
+        if not line.strip() or line.startswith('#'): continue
+        where=f'{path} line {n}'; row=line.split('\t')
+        if len(row)!=4 or not row[0].isdigit() or not row[2].strip(): raise ValueError(f'{where}: not "id, current name, Western name, source": {line!r}')
+        i=int(row[0])
+        if i not in current: raise ValueError(f'{where}: no game has id {i}')
+        if row[1]!=current[i]: raise ValueError(f'{where}: the list says {row[1]!r} but game {i} is {current[i]!r}')
+        if i in out: raise ValueError(f'{where}: game {i} is listed twice')
+        out[i]=row[2]
+    return out
 def parent(r,known):
     g=r['game']
     if r.get('parent'): return r['parent']
@@ -90,21 +106,26 @@ def main(G,review=None):
     rec=[int(x) for x in open(G+'/rcp_roms') if x.strip()]
     for n,i in enumerate(rec): R[i]['recent']=n
     known={r['game']:r for r in R if 'title' in r and r['suffix']!='.nes'}
+    western_label=renames(H+'/meta/western_names.tsv',R)
+    # NES only: a renamed game and the Western one already there are the same family
+    alias={norm(title_label(r)):norm(western_label[r['id']]) for r in R if r['id'] in western_label and platform(r)=='NES'}
+    def same(p,k): return alias.get(k,k) if p=='NES' else k
     fam=collections.defaultdict(list)
     for r in R:
-        r['platform']=p=platform(r); t=r.get('title') or r['name']; r['label']=clean(t) or r['name'].strip() or r['game']
+        r['platform']=p=platform(r); t=r.get('title') or r['name']; r['label']=title_label(r)
+        if r['id'] in western_label: r['alt']=[r['label']]; r['label']=western_label[r['id']]
         r['hack']=p=='NES' and 'title' not in r and bool(HACK.search(r['name'])) or p=='Arcade' and 'title' not in r
         r['cat']=category(r);
         r['p4']=r['game'].endswith('p4') and r['extra'] in(3,4)
         base=MODE.sub('',r['game']); r['mode']=not r['files'] and base!=r['game'] and any(x['game']==base for x in R)
-        fam[(p,parent(r,known) if p=='Arcade' else norm(t))].append(r)
+        fam[(p,parent(r,known) if p=='Arcade' else same(p,norm(t)))].append(r)
     # arcade sets with different parents but the same clean title are one game too
     def score(r):
         t=r.get('title') or ''
         return (r['fav'])*1000+(bool(r['files']))*300+('title' in r)*60+(not r['hack'])*50+(r.get('parent')==r['game'])*30+('recent' in r)*25+(r['extra'] in(0,1,5))*8+region(t)-(r['extra'] in(2,6))*20+(r['charge'] if 'charge' in r else 0)-r['pos']/1e5
     merged={}
     for k,v in fam.items():
-        b=max(v,key=score); merged.setdefault((k[0],norm(b.get('title') or b['name']) or k[1]),[]).extend(v)
+        b=max(v,key=score); merged.setdefault((k[0],same(k[0],norm(b.get('title') or b['name'])) or k[1]),[]).extend(v)
     for k,v in merged.items():
         b=max(v,key=score); keep={id(b)}|{id(r) for r in v if r['fav']}
         p4=[r for r in v if r['p4']]
@@ -112,6 +133,9 @@ def main(G,review=None):
         for r in v:
             r['family']='%s|%s'%k; r['keep']=id(r) in keep
             r['why']='' if r['keep'] else 'duplicado de '+b['label']
+        # the one kept is found by every name; a title goes before the factory name of an unidentified copy
+        alt=list(dict.fromkeys(a for r in sorted([b]+v,key=lambda r:'title' not in r) for a in r.get('alt',())))
+        if alt: b['alt']=alt
     for r in R:
         if r['keep'] and not r['files'] and not r['mode'] and not r['p4']: r['keep']=False; r['why']='falta el archivo del juego'
         if r['keep'] and r['platform']=='NES' and r['hack'] and not r['fav']: r['keep']=False; r['why']='versión hackeada / con trampas'
@@ -139,7 +163,7 @@ def main(G,review=None):
         for r in v: v2[r['label']].append(r)
         for w in v2.values():
             for r in w[1:]: r['label']=(r['name'].strip() if r['name'].strip() not in v2 else f"{r['label']} [{r['game']}]")
-    F=('id','game','suffix','emu','extra','platform','label','name','cat','type','fav','recent','keep','why','doubt','asian','family','cfg','files','genre','copy','added')
+    F=('id','game','suffix','emu','extra','platform','label','name','cat','type','fav','recent','keep','why','doubt','asian','family','cfg','files','genre','copy','added','alt')
     json.dump([{k:r[k] for k in F if k in r} for r in R],open(H+'/catalog.json','w'),ensure_ascii=False,indent=0)
     K=[r for r in R if r['keep']];C=collections.Counter
     print('total',len(R),'keep',len(K),C(r['platform'] for r in K)); print('removed',C(r['why'].split(' de ')[0] for r in R if not r['keep']))

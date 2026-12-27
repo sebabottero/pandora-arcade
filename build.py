@@ -8,12 +8,29 @@ ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
 LANGS=('en','sp','cn','ko','tw')
 key=lambda r:f"{r['game']}|{r['suffix']}|{r['emu']}"
 def balanced(s): return re.sub(r'\s*\([^)]*$','',s).strip() or s
-def searchkey(label,limit=72):
-    """Full title, first glued and then spaced, so SUPERMARIO, MARIO and MARIO BROS all hit. Factory keys reach 73 bytes."""
+def searchkey(label,alt=(),limit=72):
+    """Full title, first glued and then spaced, so SUPERMARIO, MARIO and MARIO BROS all hit. Factory keys reach 73 bytes.
+    alt: other names of the game, its proper one first. Only that one can cost the glued form and then its last
+    words; each of the others is added when it fits whole."""
     import unicodedata
-    t=unicodedata.normalize('NFKD',label).encode('ascii','ignore').decode().upper()
-    sp=' '.join(re.findall(r'[A-Z0-9]+',t.replace("'",''))); glued=sp.replace(' ','')
-    return (glued+' '+sp if ' ' in sp and len(glued)+1+len(sp)<=limit else glued[:limit]) or 'X'
+    def words(name):
+        t=unicodedata.normalize('NFKD',name).encode('ascii','ignore').decode().upper()
+        return ' '.join(re.findall(r'[A-Z0-9]+',t.replace("'",'')))
+    sp=words(label); glued=sp.replace(' ','')
+    key=glued+' '+sp if ' ' in sp and len(glued)+1+len(sp)<=limit else glued[:limit]
+    names=[n for n in map(words,alt) if f' {n} ' not in f' {sp} ']   # the shown name already has it
+    if names:
+        # a longer name that holds the first one takes its place when it costs nothing
+        first=max((n for n in names if f' {names[0]} ' in f' {n} ' and len(key+' '+n)<=limit),key=len,default=names[0])
+        if len(key+' '+first)<=limit: key+=' '+first
+        else:
+            key=sp[:limit]
+            for word in first.split():
+                if len(key)+1+len(word)>limit: break
+                key+=' '+word
+        for name in names:
+            if f' {name} ' not in f' {key} ' and len(key+' '+name)<=limit: key+=' '+name
+    return key or 'X'
 def fit(label,font):
     if font.getlength(label)<=ROWPX: return label
     while font.getlength(label+'...')>ROWPX: label=label[:-1]
@@ -43,7 +60,7 @@ def write_db(src,dst,games,font):
         g.update(id=i,game=r['game'],suffix=r['suffix'],emu_type=r['emu'],game_type=r['cat'],extra_info=FAV if r['fav'] else r['extra'] if r['extra'] in(3,4) else NONE)
         c.execute(f"insert into tbl_game({','.join(cols)}) values({','.join('?'*len(cols))})",[g[k] for k in cols])
         for l in LANGS:
-            n=(fit(balanced(r['label']),font),searchkey(r['label']))
+            n=(fit(balanced(r['label']),font),searchkey(r['label'],r.get('alt',())))
             if l in('cn','ko','tw') and r['id'] in names[l] and not r.get('added'): n=names[l][r['id']]
             c.execute(f'insert into tbl_{l}(id,name,idx) values(?,?,?)',(i,*n))
     db.commit(); c.execute('vacuum'); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; db.close()
