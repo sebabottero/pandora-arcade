@@ -11,7 +11,7 @@ def find(rel):
 def load(p):
     b=open(find(p.replace('res/','')),'rb').read(); w,h,c,st,_=struct.unpack_from('<5I',b,8); z=zlib.decompress(b[28:])
     z=(int.from_bytes(z,'big')^int.from_bytes((KEY*(len(z)//936+1))[:len(z)],'big')).to_bytes(len(z),'big')
-    return Image.frombuffer({3:'RGB',4:'RGBA'}[c],(w,h),z,'raw',{3:'BGR',4:'BGRA'}[c],st,1).convert('RGBA')
+    return Image.frombuffer({3:'RGB',4:'RGBA'}[c],(w,h),z,'raw',{3:'RGB',4:'RGBA'}[c],st,1).convert('RGBA')
 info=json.load(open(find('info.json')))['graphics']['fonts']; db=sqlite3.connect(f'file:{GAME}/games4000.db?mode=ro&immutable=1',uri=True)
 def font(k): f=info[k]; return ImageFont.truetype(f['path'].replace('res/',D+'/'),f['size']),(f['r'],f['g'],f['b'])
 def frame(game,w,h):
@@ -36,7 +36,7 @@ def screen(file,rows,out,tab=None,q=None,sel=0):
             for i,(id,n,ty,fav,_) in enumerate(rows[:10]):
                 y=i*64; k='select' if i==sel else 'unselect'; put(w[{1:'fight',2:'pass',3:'shoot',4:'sport',5:'puzzle'}[ty]+f'_{k}_path'],w['type_icon_x'],w['type_icon_y']+y)
                 f,c=font('id_'+k); d.text((w['id_x'],w['id_y']+y),str(id),font=f,fill=c); f,c=font('name_'+k); d.text((w['name_x'],w['name_y']+y),n,font=f,fill=c)
-                if fav: put('res/aus/icon_fav.aus',545,w['type_icon_y']+y+16)
+                if fav: put('res/aus/icon_fav.aus',72,w['type_icon_y']+y+16)
         elif t=='keyboard' and q is not None:
             for s in w['widgets']:
                 if s.get('path') and s.get('name')!='enter_img': put(s['path'],s['x'],s['y'])
