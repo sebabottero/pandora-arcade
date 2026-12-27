@@ -17,9 +17,9 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
 - E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit. Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`.
 - E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
-- E: `build.py` refuses to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`.
+- E: `build.py` and `theme.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` in `tests/test_theme.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
-- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. Only `build.py` blocks it: `theme.py`, `preview.py` and `backup()` do not. (until 2027-01-31)
+- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `preview.py` and `backup()` do not block it. (until 2027-01-31)
 
 ## Risk tiers
 | Tier | Examples | Review before merge |

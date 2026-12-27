@@ -1,15 +1,16 @@
 """Generate the new look for dx.en.1280x720 from the factory art. Output: only the changed files.
 
-Usage: theme.py GAME_DIR [OUT_DIR]. The data folder (PANDORA_DATA, or next to this script) holds key.bin and
+Usage: theme.py GAME_DIR [OUT_DIR]. OUT_DIR must be new or empty. The data folder (PANDORA_DATA, or next to this script) holds key.bin and
 fonts/ (Bungee and Rubik, used only inside images: the firmware keeps drawing its text with OpenSans) and
 icons/ (the button drawings as PNG: only their alpha is used)."""
 import json,math,os,struct,sys,zlib
 from PIL import Image,ImageDraw,ImageFont
+import build
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 S=sys.argv[1]+'/dx.en.1280x720'; T=sys.argv[2] if len(sys.argv)>2 else H+'/theme'
 ICON={n:Image.open(f'{H}/icons/{n}.png').getchannel('A') for n in   # first: a missing one must stop before writing
       ('trophy','martial_arts_uniform','joystick','rocket','boxing_glove','package')}
-os.makedirs(T+'/aus',exist_ok=True)
+T=build.check_out(sys.argv[1],T); os.makedirs(T+'/aus',exist_ok=True)
 KEY=open(H+'/key.bin','rb').read()
 xor=lambda b:(int.from_bytes(b,'big')^int.from_bytes((KEY*(len(b)//len(KEY)+1))[:len(b)],'big')).to_bytes(len(b),'big')
 def load(n):

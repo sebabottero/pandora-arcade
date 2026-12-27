@@ -38,7 +38,9 @@ class Classics(test_build.Fake):
 
     def built(self, games):
         """Catalog id -> (game_type, extra_info) in the database that build.py writes."""
-        self.build(self.out, catalog=games)
+        card = self.temp / 'listed'
+        test_build.card(card, games)
+        self.build(self.out, game=card, catalog=games)
         db = sqlite3.connect(self.out / 'games4000.db')
         rows = db.execute('select game, game_type, extra_info from tbl_game').fetchall()
         db.close()

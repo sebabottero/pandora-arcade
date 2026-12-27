@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))   # theme.py imports build.py
 
 
 def run_preview(tmp):
@@ -149,7 +150,7 @@ def fake_pil():
     return pil
 
 
-def run_theme(tmp, drawings):
+def run_theme(tmp, drawings, out=None):
     """Run theme.py on a fake factory card. Returns the marks of every picture it saved."""
     card = tmp / 'GAME' / 'dx.en.1280x720'
     (card / 'aus').mkdir(parents=True)
@@ -171,8 +172,8 @@ def run_theme(tmp, drawings):
     (card / 'main_class_menu_screen_info.json').write_text(json.dumps({'widgets': [board]}))
     fonts = ('name_select', 'name_unselect', 'id_select', 'id_unselect', 'search_char')
     (card / 'info.json').write_text(json.dumps({'graphics': {'fonts': {k: {} for k in fonts}}}))
-    with mock.patch.dict(sys.modules, {'PIL': fake_pil()}), mock.patch.dict(os.environ, {'PANDORA_DATA': str(tmp)}), \
-            mock.patch.object(sys, 'argv', ['theme.py', str(tmp / 'GAME'), str(tmp / 'out')]):
+    with mock.patch.dict(sys.modules, {'PIL': fake_pil()}), mock.patch.dict(os.environ, {'PANDORA_DATA': str(tmp), 'HOME': str(tmp / 'home')}), \
+            mock.patch.object(sys, 'argv', ['theme.py', str(tmp / 'GAME'), str(out or tmp / 'out')]):
         runpy.run_path(str(ROOT / 'theme.py'))
     saved = {}
     for path in (tmp / 'out' / 'aus').glob('*.aus'):
@@ -213,6 +214,25 @@ class Buttons(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, 'package.png'):
             run_theme(self.tmp, self.drawings[:-1])
         self.assertFalse((self.tmp / 'out').exists())
+
+    def test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing(self):
+        original, used = self.tmp / 'home' / 'Documents' / 'Pandora', self.tmp / 'used'
+        original.mkdir(parents=True)
+        used.mkdir()
+        (used / 'old.aus').write_bytes(b'old')
+        (self.tmp / 'link').symlink_to(original)
+        for number, (out, message) in enumerate(((original / 'theme', 'protegida.*Documents/Pandora'),
+                                                 (self.tmp / 'link' / 'theme', 'protegida.*Documents/Pandora'),
+                                                 ('GAME', 'protegida.*GAME'), (used, 'no está vacía'))):
+            with self.subTest(str(out)):
+                tmp = self.tmp / str(number)
+                tmp.mkdir()
+                (tmp / 'home').symlink_to(self.tmp / 'home')
+                with self.assertRaisesRegex(ValueError, message):
+                    run_theme(tmp, self.drawings, tmp / 'GAME' / 'new' if out == 'GAME' else out)
+                self.assertEqual(list(original.iterdir()), [])
+                self.assertEqual([p.name for p in used.iterdir()], ['old.aus'])
+                self.assertFalse((tmp / 'GAME' / 'new').exists())
 
 
 if __name__ == '__main__':

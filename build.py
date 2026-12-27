@@ -2,6 +2,7 @@
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR. catalog.json is read from PANDORA_DATA, else from next to this script."""
 import json,re,struct,sqlite3,shutil,os,sys,time
+from pathlib import Path
 import classics
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
@@ -58,7 +59,7 @@ def write_db(src,dst,games,font):
     c.execute('delete from tbl_game')
     for l in LANGS: c.execute(f'delete from tbl_{l}')
     for i,r in enumerate(games,1):
-        g=dict(old.get(r['id']) or dict(max_life=0,min_life=0,difficulty=0,wait_time=360,charge_type=1,support_state=1,support_hd=1,arcade=0))
+        g=dict(old[r['id']])
         g.update(id=i,game=r['game'],suffix=r['suffix'],emu_type=r['emu'],game_type=r['cat'],extra_info=FAV if r['fav'] else r['extra'] if r['extra'] in(3,4) else NONE)
         c.execute(f"insert into tbl_game({','.join(cols)}) values({','.join('?'*len(cols))})",[g[k] for k in cols])
         for l in LANGS:
@@ -67,7 +68,10 @@ def write_db(src,dst,games,font):
             c.execute(f'insert into tbl_{l}(id,name,idx) values(?,?,?)',(i,*n))
     db.commit(); c.execute('vacuum'); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; db.close()
 def check_out(game,out):
-    """Refuse an output that could touch the original card copy or the source folder. out: a real path."""
+    """The real path of out. Refuse one that could touch the original card copy or the source folder, or that holds files."""
+    out=os.path.realpath(out)   # check and write the same path: ".." after a symlink is not what the text says
+    # Python 3.11 stops at a symlink loop and leaves what follows unresolved: a second pass then differs
+    if os.path.realpath(out)!=out: raise ValueError(f'la ruta de salida tiene enlaces en bucle: {out}')
     chain=[out]
     while chain[-1]!=os.path.dirname(chain[-1]): chain.append(os.path.dirname(chain[-1]))
     for safe in(os.path.expanduser('~/Documents/Pandora'),game):
@@ -75,14 +79,18 @@ def check_out(game,out):
         if os.path.exists(safe) and any(os.path.exists(p) and os.path.samefile(p,safe) for p in chain):
             raise ValueError(f'la salida está dentro de una carpeta protegida: {safe}')
     if os.path.exists(out) and os.listdir(out): raise ValueError(f'la carpeta de salida no está vacía: {out}')
+    return out
+def check_ids(game,games):
+    """The settings and the Asian names of a row are taken by id: refuse a DB where that id is another game."""
+    db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
+    names=dict(db.execute('select id,game from tbl_game')); db.close()
+    for r in games:
+        if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
 def build(game,out,catalog,theme):
     """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720."""
-    out=os.path.realpath(out)   # check and write the same path: ".." after a symlink is not what the text says
-    # Python 3.11 stops at a symlink loop and leaves what follows unresolved: a second pass then differs
-    if os.path.realpath(out)!=out: raise ValueError(f'la ruta de salida tiene enlaces en bucle: {out}')
-    check_out(game,out)
+    out=check_out(game,out)
     if not os.path.isfile(theme+'/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}')
-    games=order(classics.apply(catalog))
+    games=order(classics.apply(catalog)); check_ids(game,games)
     for r in games:     # the name comes from the card's DB: a "../" in it must not write elsewhere
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
