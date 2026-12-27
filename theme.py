@@ -10,10 +10,10 @@ KEY=open(H+'/key.bin','rb').read()
 xor=lambda b:(int.from_bytes(b,'big')^int.from_bytes((KEY*(len(b)//len(KEY)+1))[:len(b)],'big')).to_bytes(len(b),'big')
 def load(n):
     b=open(f'{S}/aus/{n}.aus','rb').read(); w,h,c,st,_=struct.unpack_from('<5I',b,8)
-    return Image.frombuffer({3:'RGB',4:'RGBA'}[c],(w,h),xor(zlib.decompress(b[28:])),'raw',{3:'BGR',4:'BGRA'}[c],st,1).copy()
+    return Image.frombuffer({3:'RGB',4:'RGBA'}[c],(w,h),xor(zlib.decompress(b[28:])),'raw',{3:'RGB',4:'RGBA'}[c],st,1).copy()
 def save(n,im):
     o=load(n); assert (im.size,im.mode)==(o.size,o.mode),n   # same geometry the firmware expects
-    c=len(im.mode); z=zlib.compress(xor(im.tobytes('raw',{3:'BGR',4:'BGRA'}[c])),9)
+    c=len(im.mode); z=zlib.compress(xor(im.tobytes('raw',{3:'RGB',4:'RGBA'}[c])),9)
     open(f'{T}/aus/{n}.aus','wb').write(b'\xffZAUSTAR'+struct.pack('<5I',im.width,im.height,c,im.width*c,len(z))+z)
 
 BG=(11,14,26); YELLOW=(255,206,31); PANEL=(21,26,43); LINE=(62,74,112); WHITE=(255,255,255); SOFT=(206,214,235)
@@ -58,8 +58,8 @@ def tinted(src,color,floor):
 for cat,color in [*CAT.items(),('add',SOFT)]:
     src=load(f'icon_01_{cat}')
     save(f'icon_01_{cat}',tinted(src,color,.55)); save(f'icon_02_{cat}',tinted(src,BG,.7))
-fav=canvas('icon_fav'); badge=Image.new('RGBA',(120,120)); ImageDraw.Draw(badge).ellipse((0,0,119,119),fill=BG+(255,))
-fav.alpha_composite(badge.resize((30,30),Image.LANCZOS),(1,0)); fav.alpha_composite(star(22,YELLOW),(5,3)); save('icon_fav',fav)
+# On a favourite the firmware draws this mark instead of the number (console test). The dark rim shows it on the yellow row.
+fav=canvas('icon_fav'); fav.alpha_composite(star(30,BG),(1,0)); fav.alpha_composite(star(22,YELLOW),(5,4)); save('icon_fav',fav)
 
 # menu: the selected tile is solid yellow with dark text
 TILES=[('class_latest','Recientes',SOFT),('class_search','Buscar',SOFT),('class_3d','Favoritos',YELLOW),('class_3p4p','3-4 jugadores',SOFT),
