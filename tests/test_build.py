@@ -19,6 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import build  # noqa: E402
+from test_catalog import data_folder, run_catalog  # noqa: E402
 
 COLUMNS = ('id', 'game', 'suffix', 'game_type', 'emu_type', 'extra_info', 'max_life', 'min_life', 'difficulty',
            'wait_time', 'charge_type', 'support_state', 'support_hd', 'arcade')
@@ -37,7 +38,7 @@ CATALOG = [game(2, 'zeta', fav=True), game(5, 'alpha', recent=2), game(9, 'mango
 MENU = ['delta', 'zeta', 'alpha', 'bravo']
 
 
-def card(folder):
+def card(folder, games=CATALOG):
     """A GAME folder with what build() reads."""
     (folder / 'extra').mkdir(parents=True)
     (folder / 'extra' / 'bravo.bin').write_bytes(b'rom')
@@ -45,14 +46,15 @@ def card(folder):
     db.execute(f"create table tbl_game({','.join(COLUMNS)})")
     for language in build.LANGS:
         db.execute(f'create table tbl_{language}(id, name, idx)')
-    for r in CATALOG:
+    for r in games:
         db.execute(f"insert into tbl_game values({','.join('?' * len(COLUMNS))})",
                    (r['id'], r['game'], r['suffix'], 2, 9, 0, 0, 0, 0, 360, 1, 1, 1, 0))
         for language in build.LANGS:
-            db.execute(f'insert into tbl_{language} values(?,?,?)', (r['id'], r['label'], r['label'].upper()))
+            label = r.get('label') or r['name']
+            db.execute(f'insert into tbl_{language} values(?,?,?)', (r['id'], label, label.upper()))
     db.commit()
     db.close()
-    (folder / 'config.bin').write_bytes(bytes(16 * len(CATALOG)))
+    (folder / 'config.bin').write_bytes(bytes(16 * len(games)))
     (folder / 'rcp_roms').write_text('0\n')
 
 
@@ -241,6 +243,66 @@ class Content(Fake):
         before = snapshot(self.home)
         self.assertEqual(self.build(self.out, game=self.original / 'GAME')['games'], len(MENU))
         self.assertEqual(snapshot(self.home), before)
+
+
+class SearchKey(unittest.TestCase):
+    LONG = 'Rockman 3 - Dr. Wily no Saigo!'
+
+    def test_a_key_without_another_name_is_the_same_as_before(self):
+        for label, key in (('Super Mario Bros. 3', 'SUPERMARIOBROS3 SUPER MARIO BROS 3'), ('Contra', 'CONTRA'),
+                           ('Pok\u00e9mon Ghosts\'n', 'POKEMONGHOSTSN POKEMON GHOSTSN'), ('!', 'X'),
+                           ('A' * 40 + ' ' + 'B' * 40, 'A' * 40 + 'B' * 32)):
+            with self.subTest(label):
+                self.assertEqual(build.searchkey(label), key)
+                self.assertEqual(build.searchkey(label, []), key)
+
+    def test_the_japanese_name_follows_the_key_of_today(self):
+        self.assertEqual(build.searchkey('Mega Man 3', [self.LONG]),
+                         'MEGAMAN3 MEGA MAN 3 ROCKMAN 3 DR WILY NO SAIGO')
+
+    def test_a_name_already_inside_another_is_not_repeated(self):
+        self.assertEqual(build.searchkey('Mega Man 3', ['Rockman 3', self.LONG, self.LONG]),
+                         'MEGAMAN3 MEGA MAN 3 ROCKMAN 3 DR WILY NO SAIGO')
+
+    def test_the_name_of_a_loose_copy_never_costs_the_glued_form(self):
+        self.assertEqual(build.searchkey('Mega Man 3', [self.LONG, 'Rockman 3- dr.wily the end o']),
+                         'MEGAMAN3 MEGA MAN 3 ROCKMAN 3 DR WILY NO SAIGO')
+
+    def test_a_further_name_that_fits_whole_is_added(self):
+        self.assertEqual(build.searchkey('Contra', ['Gryzor', 'A' * 60, 'Probotector']), 'CONTRA GRYZOR PROBOTECTOR')
+
+    def test_a_name_already_inside_the_shown_one_adds_nothing(self):
+        label = 'Operation Wolf - Take No Prisoners'
+        self.assertEqual(build.searchkey(label, ['Operation Wolf']), build.searchkey(label))
+
+    def test_over_the_limit_the_glued_form_goes_and_both_names_stay_whole(self):
+        key = build.searchkey('Ninja Gaiden II - The Dark Sword of Chaos', ['Ninja Ryukenden II'])
+        self.assertEqual(key, 'NINJA GAIDEN II THE DARK SWORD OF CHAOS NINJA RYUKENDEN II')
+
+    def test_still_over_the_limit_whole_japanese_words_are_added_until_72(self):
+        key = build.searchkey('Teenage Mutant Ninja Turtles III - The Manhattan Project',
+                              ['Teenage Mutant Ninja Turtles 2 - The Manhattan Project'])
+        self.assertEqual(key, 'TEENAGE MUTANT NINJA TURTLES III THE MANHATTAN PROJECT TEENAGE MUTANT')
+        self.assertLessEqual(len(key), 72)
+
+
+class WesternNames(Fake):
+    def test_criterion_6_both_names_are_in_the_search_key_from_catalog_py_to_the_database(self):
+        records = data_folder(self.temp / 'data')
+        game = self.temp / 'named'
+        card(game, records)
+        catalog = list(run_catalog(self.temp / 'data', game).values())
+        self.build(self.out, game=game, catalog=catalog)
+        db = sqlite3.connect(self.out / 'games4000.db')
+        for language in ('en', 'sp'):
+            keys = dict(db.execute(f'select name, idx from tbl_{language}'))
+            for name, japanese in (('Mega Man 3', 'ROCKMAN 3'), ('Ghosts\'n Goblins', 'MAKAIMURA')):
+                with self.subTest(language=language, name=name):
+                    self.assertIn(name.upper().replace("'", ''), keys[name])
+                    self.assertIn(japanese, keys[name])
+                    self.assertLessEqual(len(keys[name]), 72)
+            self.assertNotIn('Makaimura', keys)
+        db.close()
 
 
 class Guard(Fake):

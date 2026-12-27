@@ -5,7 +5,7 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | File | What it does |
 |---|---|
 | `identify.py` | Matches every game in the console database to its real title |
-| `catalog.py` | Removes duplicates, assigns categories and hides NES games only in Japanese or Chinese that need reading |
+| `catalog.py` | Removes duplicates, shows Western names, assigns categories and hides NES games only in Japanese or Chinese that need reading |
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to a new or empty output folder |
 | `preview.py` | Draws simulated console screens |
@@ -26,6 +26,16 @@ The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `font
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
 `identify.py` always uses its own folder.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
+
+### Western names
+
+`catalog.py` needs `meta/western_names.tsv` in the data folder, one row per renamed game, tab separated: DB id, current name,
+Western name and source (`mame` or `hand`). Lines starting with `#` are comments. It stops if the file is missing, an id is
+unknown or a name does not match its game.
+A listed game shows only the Western name, and its search key has both names within 72 characters. When both do not fit,
+the Japanese one is cut at a whole word.
+`mame` rows come from the clone links of MAME's [`hash/nes.xml`](https://github.com/mamedev/mame/blob/master/hash/nes.xml)
+(CC0-1.0). `hand` rows were approved one by one. See `docs/decisions/002-western-names.md`.
 
 ## Usage
 
