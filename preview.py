@@ -47,7 +47,8 @@ def screen(file,rows,out,tab=None,q=None,sel=0):
         elif t=='menu_3x3' and q is None and tab is not None:
             put(w['class_bg'],w['x'],w['y']); put(w['class_img'][tab],w['mx']+w['mdx']*(tab%3),w['my']+w['mdy']*(tab//3))
     S.convert('RGB').save(out)
-B="select g.id,n.name,g.game_type,g.extra_info=5 and g.id<=24,g.game from tbl_game g join tbl_en n using(id) "
-screen('main_menu',db.execute(B+'order by g.id limit 10').fetchall(),OUT+'_lista.png')
-screen('main_class_menu',db.execute(B+'order by g.id limit 10').fetchall(),OUT+'_menu.png',tab=2)
+FIRST='order by g.extra_info=5 desc,g.id limit 10'   # the console puts the favourites first by itself
+B="select g.id,n.name,g.game_type,g.extra_info=5,g.game from tbl_game g join tbl_en n using(id) "
+screen('main_menu',db.execute(B+FIRST).fetchall(),OUT+'_lista.png')
+screen('main_class_menu',db.execute(B+FIRST).fetchall(),OUT+'_menu.png',tab=2)
 r=db.execute(B+"where n.idx like ? order by g.id",(f'%{Q}%',)).fetchall(); print(Q,len(r),[x[1] for x in r[:14]]); screen('main_class_menu',r,OUT+'_buscar.png',q=Q)

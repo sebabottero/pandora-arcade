@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def run_preview(tmp):
-    """Run preview.py on two games, the first a favourite. Returns the PIL mock."""
+    """Run preview.py on two games, the last a favourite far down the list. Returns the PIL mock."""
     theme = tmp / 'dx.en.1280x720'
     (theme / 'aus').mkdir(parents=True)
     (tmp / 'key.bin').write_bytes(b'k' * 936)
@@ -36,8 +36,8 @@ def run_preview(tmp):
     db = sqlite3.connect(tmp / 'games4000.db')
     db.executescript("create table tbl_game(id integer, game_type integer, extra_info integer, game text);"
                      "create table tbl_en(id integer, name text, idx text);"
-                     "insert into tbl_game values(1,1,5,'a'),(2,1,0,'b');"
-                     "insert into tbl_en values(1,'Favourite','X'),(2,'Other','X');")
+                     "insert into tbl_game values(30,1,5,'a'),(2,1,0,'b');"
+                     "insert into tbl_en values(30,'Favourite','X'),(2,'Other','X');")
     db.commit()
     db.close()
     pil = types.ModuleType('PIL')
@@ -58,7 +58,8 @@ class Preview(unittest.TestCase):
         texts = [call.args[1] for call in self.pil.ImageDraw.Draw.return_value.text.call_args_list]
         self.assertIn('Favourite', texts)
         self.assertIn('2', texts)
-        self.assertNotIn('1', texts)
+        self.assertNotIn('30', texts)
+        self.assertLess(texts.index('Favourite'), texts.index('Other'), 'the console lists the favourites first')
 
     def test_aus_pixels_are_read_as_rgb(self):
         modes = {call.args[4] for call in self.pil.Image.frombuffer.call_args_list}
