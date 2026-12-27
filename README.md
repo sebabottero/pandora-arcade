@@ -29,6 +29,11 @@ The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `font
 `identify.py` always uses its own folder.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
+### Long names
+
+`build.py` cuts a name that does not fit its row. When several games would read the same, each shows a shorter start, "..."
+and the words that tell it apart (English and Spanish menus).
+
 ### Category buttons
 
 `build.py` puts each game under one button with `classics.py`: Arcade, Naves, Peleas, Beat 'em up and Deportes are lists
