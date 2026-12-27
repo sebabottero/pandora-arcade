@@ -35,7 +35,7 @@ def game(id, name, fav=False, keep=True, **more):
 # ids with gaps, catalog order unlike the menu order, one hidden game, recents in a third order
 CATALOG = [game(2, 'zeta', fav=True), game(5, 'alpha', recent=2), game(9, 'mango', keep=False, recent=1),
            game(14, 'bravo', recent=0, copy=['extra/bravo.bin', 'roms/bravo.bin']), game(20, 'delta', fav=True, recent=3)]
-MENU = ['delta', 'zeta', 'alpha', 'bravo']
+MENU = ['alpha', 'bravo', 'delta', 'zeta']
 
 
 def card(folder, games=CATALOG):
@@ -132,6 +132,11 @@ class Output(Fake):
                          {r['game']: tuple(r['cfg'][2:]) for r in CATALOG if r['keep']})
         recents = [rows[int(position)][1] for position in (self.out / 'rcp_roms').read_text().split()]
         self.assertEqual(recents, ['bravo', 'alpha', 'delta'])
+
+    def test_favourites_take_their_alphabetical_place(self):
+        """The console lists the favourites first by itself: putting them first here too showed them twice in a row."""
+        games = [game(1, 'the mango'), game(2, 'zeta', fav=True), game(3, 'delta', fav=True), game(4, 'alpha')]
+        self.assertEqual([r['game'] for r in build.order(games)], ['alpha', 'delta', 'the mango', 'zeta'])
 
     def test_the_given_theme_and_the_copied_files_are_in_the_output(self):
         self.build(self.out)
