@@ -2,6 +2,7 @@
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR. catalog.json is read from PANDORA_DATA, else from next to this script."""
 import json,re,struct,sqlite3,shutil,os,sys,time
+from pathlib import Path
 import classics
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
@@ -81,10 +82,10 @@ def check_out(game,out):
     return out
 def check_ids(game,games):
     """The settings and the Asian names of a row are taken by id: refuse a DB where that id is another game."""
-    db=sqlite3.connect(f'file:{game}/games4000.db?mode=ro&immutable=1',uri=True)
+    db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
     names=dict(db.execute('select id,game from tbl_game')); db.close()
     for r in games:
-        if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: falta el juego {r['id']} {r['game']!r}")
+        if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
 def build(game,out,catalog,theme):
     """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720."""
     out=check_out(game,out)

@@ -397,6 +397,14 @@ class Guard(Fake):
                 db.close()
                 self.assert_refused(message, self.temp / f'out-{game.name}', game=game)
 
+    def test_a_game_folder_with_url_characters_in_its_name_is_read_as_it_is(self):
+        for name in ('card #1', 'card?x', 'card%41'):
+            with self.subTest(name):
+                card(self.temp / 'in' / name)
+                self.assertEqual(self.build(self.temp / f'out {name}', game=self.temp / 'in' / name)['games'], len(MENU))
+                self.assertEqual([p.name for p in (self.temp / 'in').iterdir()], [name])
+                shutil.rmtree(self.temp / 'in')
+
     def test_a_hidden_game_that_is_not_in_the_database_does_not_matter(self):
         self.assertEqual(self.build(self.out, catalog=[*CATALOG, game(99, 'ghost', keep=False)])['games'], len(MENU))
 
