@@ -384,6 +384,22 @@ class Guard(Fake):
             with self.subTest(out):
                 self.assert_refused('carpeta protegida.*clone', out)
 
+    def test_a_database_where_a_visible_id_is_another_game_or_no_game(self):
+        # as the GAME folder of an earlier package: its ids are not the ones of the catalog
+        for change, message in (("update tbl_game set game = 'stranger' where id = 5", "5 'alpha'"),
+                                ('delete from tbl_game where id = 14', "14 'bravo'")):
+            with self.subTest(message):
+                game = self.temp / message.split()[0]
+                card(game)
+                db = sqlite3.connect(game / 'games4000.db')
+                db.execute(change)
+                db.commit()
+                db.close()
+                self.assert_refused(message, self.temp / f'out-{game.name}', game=game)
+
+    def test_a_hidden_game_that_is_not_in_the_database_does_not_matter(self):
+        self.assertEqual(self.build(self.out, catalog=[*CATALOG, game(99, 'ghost', keep=False)])['games'], len(MENU))
+
     def test_an_output_that_is_not_empty(self):
         self.out.mkdir()
         (self.out / 'games4000.db').symlink_to(self.original / 'GAME' / 'games4000.db')

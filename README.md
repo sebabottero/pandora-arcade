@@ -65,4 +65,5 @@ python3 prototipo/armar.py [<GAME folder> <es-theme-carbon folder>]     # the Ba
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
-It stops before writing anything if a game in `classics.py` is missing or hidden in the catalog, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a game in `classics.py` is missing or hidden in the catalog, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+`theme.py` checks its output folder in the same way.
