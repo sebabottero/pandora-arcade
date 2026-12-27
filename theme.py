@@ -8,7 +8,7 @@ from PIL import Image,ImageDraw,ImageFont
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 S=sys.argv[1]+'/dx.en.1280x720'; T=sys.argv[2] if len(sys.argv)>2 else H+'/theme'
 ICON={n:Image.open(f'{H}/icons/{n}.png').getchannel('A') for n in   # first: a missing one must stop before writing
-      ('soccer_ball','boxing_glove','joystick','rocket','video_game','package')}
+      ('trophy','martial_arts_uniform','joystick','rocket','boxing_glove','package')}
 os.makedirs(T+'/aus',exist_ok=True)
 KEY=open(H+'/key.bin','rb').read()
 xor=lambda b:(int.from_bytes(b,'big')^int.from_bytes((KEY*(len(b)//len(KEY)+1))[:len(b)],'big')).to_bytes(len(b),'big')
@@ -22,8 +22,8 @@ def save(n,im):
 
 BG=(11,14,26); YELLOW=(255,206,31); PANEL=(21,26,43); LINE=(62,74,112); WHITE=(255,255,255); SOFT=(206,214,235)
 # the firmware's name of each game type -> colour and drawing of its button and its row icons
-CAT={'fight':((255,107,74),'boxing_glove'),'pass':((74,222,128),'joystick'),'shoot':((56,189,248),'rocket'),
-     'sport':((244,114,182),'video_game'),'puzzle':((214,220,235),'package')}
+CAT={'fight':((255,107,74),'martial_arts_uniform'),'pass':((74,222,128),'joystick'),'shoot':((56,189,248),'rocket'),
+     'sport':((244,114,182),'boxing_glove'),'puzzle':((214,220,235),'package')}
 def font(size,name='Rubik',weight='Bold'):
     f=ImageFont.truetype(f'{H}/fonts/{name}.ttf',size)
     if name=='Rubik': f.set_variation_by_name(weight)
@@ -71,9 +71,9 @@ fav=canvas('icon_fav'); fav.alpha_composite(star(30,BG),(1,0)); fav.alpha_compos
 
 # menu: the selected tile is solid yellow with dark text
 TILES=[('class_latest','Recientes',SOFT,None),('class_search','Buscar',SOFT,None),('class_3d','Favoritos',YELLOW,None),
-       ('class_3p4p','Deportes',(167,139,250),'soccer_ball'),   # the 3-4 player button
+       ('class_3p4p','Deportes',(167,139,250),'trophy'),   # the 3-4 player button
        *((f'class_type_{cat}',label,*CAT[cat]) for cat,label in
-         zip(CAT,('Peleas','Arcade 80s','Naves','Consola','Otros'),strict=True))]
+         zip(CAT,('Peleas','Arcade','Naves',"Beat 'em up",'Otros'),strict=True))]
 def tile(name,label,color,icon,on):
     im=canvas(name); ink=BG if on else color
     panel(im,(19,19,167,167),20,YELLOW if on else (32,39,62),YELLOW if on else LINE)

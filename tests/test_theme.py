@@ -79,11 +79,11 @@ class Theme(unittest.TestCase):
 
 BG, YELLOW = (11, 14, 26), (255, 206, 31)
 # button -> game type of its row icons, label, colour, drawing
-BUTTONS = {'class_3p4p': (None, 'Deportes', (167, 139, 250), 'soccer_ball'),
-           'class_type_fight': ('fight', 'Peleas', (255, 107, 74), 'boxing_glove'),
-           'class_type_pass': ('pass', 'Arcade 80s', (74, 222, 128), 'joystick'),
+BUTTONS = {'class_3p4p': (None, 'Deportes', (167, 139, 250), 'trophy'),
+           'class_type_fight': ('fight', 'Peleas', (255, 107, 74), 'martial_arts_uniform'),
+           'class_type_pass': ('pass', 'Arcade', (74, 222, 128), 'joystick'),
            'class_type_shoot': ('shoot', 'Naves', (56, 189, 248), 'rocket'),
-           'class_type_sport': ('sport', 'Consola', (244, 114, 182), 'video_game'),
+           'class_type_sport': ('sport', "Beat 'em up", (244, 114, 182), 'boxing_glove'),
            'class_type_puzzle': ('puzzle', 'Otros', (214, 220, 235), 'package')}
 
 
@@ -188,7 +188,7 @@ class Buttons(unittest.TestCase):
         self.tmp = Path(folder.name)
         self.drawings = [drawing for *_, drawing in BUTTONS.values()]
 
-    def test_criterion_4_every_button_and_row_icon_has_the_approved_label_colour_and_drawing(self):
+    def test_criterion_7_every_button_and_row_icon_has_the_approved_label_colour_and_drawing(self):
         saved = run_theme(self.tmp, self.drawings)
         inks = lambda name: {m[1:] for m in saved[name] if m[0] == 'ink'}
         texts = lambda name: {m[1] for m in saved[name] if m[0] == 'text'}

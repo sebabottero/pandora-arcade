@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import catalog  # noqa: E402
+import repeats  # noqa: E402
 
 BOARD = 'mahjong, shogi o go en japonés o chino'
 RPG = 'RPG en japonés o chino: hay que leer'
@@ -61,10 +62,10 @@ NAMES = [(1, 'Rockman 3 - Dr. Wily no Saigo!', 'Mega Man 3', 'mame'),
          (17, 'Argos no Kyoushi', 'Rygar', 'mame')]
 
 
-def data_folder(folder, names=NAMES):
+def data_folder(folder, names=NAMES, games=GAMES):
     """identified.json and meta/ in folder. names: the rows of the Western names list, None for no list."""
     (folder / 'meta').mkdir(parents=True)
-    records = [dict(r, pos=pos) for pos, r in enumerate(FILLER + GAMES)]
+    records = [dict(r, pos=pos) for pos, r in enumerate(FILLER + games)]
     (folder / 'identified.json').write_text(json.dumps(records))
     (folder / 'meta' / 'nes_nointro.dat').write_text('')
     if names is not None:
@@ -73,11 +74,13 @@ def data_folder(folder, names=NAMES):
     return records
 
 
-def run_catalog(data, game):
-    """catalog.main() as the command line runs it, without its report. game has config.bin and rcp_roms."""
+def run_catalog(data, game, **tables):
+    """catalog.main() as the command line runs it, without its report. game has config.bin and rcp_roms.
+    tables: what repeats.py holds for this run; the real ids are not the fake ones, so they start empty."""
     (game / 'romssfc').mkdir(exist_ok=True)
     with mock.patch.dict(os.environ, {'PANDORA_DATA': str(data)}), contextlib.redirect_stdout(io.StringIO()), \
-            contextlib.redirect_stderr(io.StringIO()):
+            contextlib.redirect_stderr(io.StringIO()), \
+            mock.patch.multiple(repeats, **{'HIDE': {}, 'SHOW': (), 'STAR': {}, 'UNSTAR': (), **tables}):
         catalog.main(str(game))
     return {r['id']: r for r in json.loads((data / 'catalog.json').read_text())}
 
