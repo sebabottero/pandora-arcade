@@ -7,7 +7,7 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | `identify.py` | Matches every game in the console database to its real title |
 | `catalog.py` | Removes duplicates and repeats (`repeats.py`), shows Western names, sorts by genre (`classics.py` sets the buttons) and hides NES games only in Japanese or Chinese that need reading |
 | `repeats.py` | The rows of repeated games that `catalog.py` hides, applied by `catalog.py` |
-| `classics.py` | The lists of classics behind the category buttons, applied by `build.py` |
+| `classics.py` | The lists of classics behind the category buttons and the popularity order, applied by `build.py` |
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to a new or empty output folder |
 | `preview.py` | Draws simulated console screens |
@@ -35,6 +35,9 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 of catalog ids, and Otros holds the rest (and Deportes too). `theme.py` draws the buttons with the PNG files in `icons/`
 (Fluent Emoji, MIT): `joystick`, `rocket`, `martial_arts_uniform`, `boxing_glove`, `trophy` and `package`.
 See `docs/decisions/004-repeats-and-categories.md`.
+
+Each button, Otros and the main list start with the most popular games, by the one ranking in `classics.py` (most played
+in Argentina and Spain in the 80s and 90s); the rest of Otros follows A-Z. See `docs/decisions/005-popularity-order.md`.
 
 ### Repeated games
 
@@ -65,5 +68,5 @@ python3 prototipo/armar.py [<GAME folder> <es-theme-carbon folder>]     # the Ba
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
-It stops before writing anything if a game in `classics.py` is missing or hidden in the catalog, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.

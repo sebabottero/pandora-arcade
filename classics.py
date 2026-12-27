@@ -1,7 +1,9 @@
-"""The six category buttons: five lists of 80s/90s classics and "Otros" (docs/decisions/004-repeats-and-categories.md).
+"""The six category buttons: five lists of 80s/90s classics and "Otros" (docs/decisions/004-repeats-and-categories.md),
+and the popularity order of their games (docs/decisions/005-popularity-order.md).
 
 A list is (game_type, extra_info, {catalog id: name}). The console shows a button by one of the two: Deportes by
 extra_info 3, the others by game_type."""
+import collections
 OTHERS=5   # game_type of "Otros": every game in no list, and Deportes too, as no sixth game_type is in use
 LISTS={
     'Arcade':(2,0,{
@@ -106,10 +108,106 @@ LISTS={
         1366:'Hit the Ice',2460:'10 Yard Fight',5481:'Ice Hockey',5512:'California Games',4000:'Skate or Die',
         1293:'Passing Shot',1327:'Side Pocket',1659:'Traverse USA',3858:'Slalom'}),
 }
+# known games that stay in Otros, listed here so that they can be ranked
+KNOWN={
+    8:'The King of Fighters 2002',2136:'Tehkan World Cup',141:"Street Fighter II': Hyper Fighting",
+    21268:'Street Fighter Alpha 2',1304:'Football Champ',7748:'Ikari Warriors',
+    102:'Vampire Savior: The Lord of Vampire',31:"The King of Fighters '96",3426:'Captain Tsubasa II - Super Striker',
+    16051:"Street Fighter Alpha: Warriors' Dreams",35:"The King of Fighters '99 - Millennium Battle",
+    6:'The King of Fighters 2000',501:'Alien Syndrome',166:'Fatal Fury 2',3013:'Saint Seiya - Ougon Densetsu',
+    1301:'Goal! Goal! Goal!',1297:'Super Sidekicks 3 - The Next Glory',1356:'Combat School',525:'Cadash',
+    511:'Dynamite Dux',2623:"Jackie Chan's Action Kung-Fu",3111:'Star Wars',21270:"Disney's Toy Story",
+    9:'The King of Fighters 2003',18:'SNK vs. Capcom - SVC Chaos Super Plus',503:'Big Karnak',
+    131:'Street Fighter III: New Generation',2983:'Teenage Mutant Ninja Turtles III - The Manhattan Project',
+    14585:'Mega Man 8',3823:'The Lion King',3650:'Jurassic Park',4310:'The Terminator',2903:'Terminator 2',
+    4445:'Back to the Future',5579:'Home Alone',736:'Airwolf',304:'Samurai Shodown V',
+    167:'Fatal Fury 3 - Road to the Final Victory',185:'World Heroes Perfect',598:'Thunder Hoop',
+    455:"Hammerin' Harry",1313:'Back Street Soccer',1305:"Euro Champ '92",
+    1300:"Neo-Geo Cup '98 - The Road to the Victory",2116:'Ikari III - The Rescue',401:'Dynasty Wars',
+    618:'The Legend of Kage',1421:'Neo Bomberman',1445:'Magical Drop II',19800:'Bust-A-Move 2',3152:'Top Gun',
+    3155:'Soccer',2699:'Golf',3087:'Tennis',2855:'Mega Man 5',2856:'Mega Man 6',430:'Biomechanical Toy',2190:'Bang!',
+    718:'1944: The Loop Master',717:'Giga Wing',809:'DoDonPachi Dai-Ou-Jou',545:'B.C. Kid',504:'Bonanza Bros',
+    515:'Haunted Castle',3113:'Star Wars - The Empire Strikes Back',3802:'Batman Returns',
+    2581:'Batman - Return of the Joker',3961:'Indiana Jones and the Temple of Doom',
+    4346:'Indiana Jones and the Last Crusade - The Action Game',5632:'Alien 3',4407:'The Addams Family',
+    2866:'Tom & Jerry',3103:"Disney's The Little Mermaid",3868:'The Simpsons - Bart vs. the Space Mutants',
+    635:'Spelunker',608:'Athena',661:'Victory Road',338:'Mat Mania',164:'Art of Fighting 3 - The Path of the Warrior',
+    22:'Samurai Shodown V Special',1446:'Magical Drop III',2155:'Puzzle Bobble 3',1538:'Congo Bongo',
+    3863:'Gauntlet II',2585:'TwinBee',3605:'G.I. Joe - A Real American Hero',5470:'WWF WrestleMania',
+    153:'Mega Man: The Power Battle',418:'Mega Man 2: The Power Fighters',19801:'Hot Shots Golf 2',12488:'SF EX Plus',
+    13535:'SF EX2 Plus',12491:'Pepsi-Man',5618:"Snake's Revenge",3796:'Contra Force',956:'Star Force',
+    1363:'League Bowling',2341:'SegaSonic The Hedgehog',779:'Gunbird 2',761:'Twinkle Star Sprites'}
+# every listed and known game, most popular first, ten per line: each button, Otros and the main list are this order
+RANK=(
+    1553,139,381,356,542,1,1510,1428,28895,392,
+    788,459,1514,188,3048,1457,611,2484,2099,610,
+    557,2651,1731,499,4214,11441,454,1295,721,395,
+    165,1485,3637,391,99,1532,187,3093,1675,1442,
+    158,731,1310,8,483,2072,162,2485,7869,775,
+    3130,2136,1306,589,2427,1889,140,861,1328,4,
+    780,11864,2010,789,919,522,536,2327,141,360,
+    1988,137,362,358,388,2224,21268,1654,854,152,
+    530,393,1296,2144,1304,4893,1982,30,506,396,
+    2964,2637,7748,1456,560,114,1655,853,29,2488,
+    102,3053,444,1361,543,787,192,7767,31,457,
+    3756,1491,1285,729,171,433,3426,537,1659,5118,
+    1520,16051,460,316,828,1342,412,35,28892,417,
+    28898,22315,6,816,1320,2073,1537,501,3395,136,
+    1543,2397,2403,166,558,2355,2852,129,3013,2250,
+    1338,1546,704,1301,622,196,1847,1297,998,4226,
+    415,1433,1557,10394,1356,551,588,791,336,525,
+    500,9347,434,511,507,413,793,195,2623,182,
+    377,458,685,3111,723,1890,2298,3741,442,21270,
+    999,549,862,5512,9,115,428,523,1334,18,
+    364,781,2312,161,461,503,366,3394,131,3131,
+    159,2985,1733,1970,2983,1552,14585,368,870,168,
+    2354,1603,3823,1531,1329,3650,1541,1530,163,485,
+    4310,539,544,2903,2037,1443,1344,4445,98,414,
+    453,778,524,5579,858,736,194,1114,571,561,
+    802,304,1437,552,167,25,464,868,541,185,
+    11442,988,598,1511,960,46,399,1455,455,3135,
+    1293,1313,2740,857,12489,540,1305,1542,2291,1300,
+    2378,1640,3813,230,376,2116,1465,401,1769,740,
+    657,183,375,618,466,4000,763,1421,411,480,
+    1445,100,1987,463,730,19800,2181,1540,3152,4288,
+    42,559,743,2979,3155,3056,2699,1327,3040,547,
+    443,751,3087,2853,699,2855,1548,3942,2856,2036,
+    1547,13536,3916,1545,430,1544,765,2190,1550,1615,
+    718,482,633,9348,717,1564,756,2710,2415,809,
+    2490,545,2489,1440,1127,1831,504,2701,12912,5596,
+    515,1316,2944,2393,3113,2729,446,4896,3802,2681,
+    19799,2581,2120,2851,2854,3961,1315,439,450,4346,
+    4071,742,1722,5632,4151,132,4407,4397,735,2313,
+    2866,2103,2580,1366,3103,2497,1960,734,3868,173,
+    1942,635,1488,508,1846,608,744,550,2460,661,
+    2314,18758,950,338,398,855,181,402,164,518,
+    22,905,3812,942,486,1446,112,650,2814,2155,
+    403,419,1538,1007,2146,3863,659,2018,548,1516,
+    496,2585,978,2106,3605,2929,1732,5470,2297,764,
+    676,2448,153,2134,5481,607,2695,484,418,2434,
+    2082,1915,19801,2919,2827,2340,12488,3927,884,197,
+    2533,2453,13535,2790,3041,12491,4887,4068,733,492,
+    2980,5618,2981,2702,3796,2703,156,2532,2118,4985,
+    956,4303,2939,4427,1363,2902,2272,4231,2341,2849,
+    3396,4875,107,3858,779,4886,4286,3625,3001,761,
+    11443)
 def apply(catalog):
-    """A copy of the catalog with each game's button. It stops if a listed game is not there to be shown."""
+    """A copy of the catalog with each game's button and rank: its place in RANK, len(RANK) for a game not there.
+    It stops if a listed or ranked game is not there to be shown, or if LISTS, KNOWN and RANK do not fit each other."""
     shown={r['id'] for r in catalog if r['keep']}
     gone=[f'{i} {name}' for *_,games in LISTS.values() for i,name in games.items() if i not in shown]
     if gone: raise ValueError(f"faltan en el catálogo, u ocultos, juegos de las listas: {', '.join(gone)}")
+    listed={i:name for *_,games in LISTS.values() for i,name in games.items()}
+    names={**{r['id']:r['label'] for r in catalog},**KNOWN,**listed}
+    place={i:n for n,i in enumerate(RANK)}
+    for problem,ids in(
+            ('faltan en el catálogo, u ocultos, juegos de RANK',[i for i in RANK if i not in shown]),
+            ('juegos repetidos en RANK',[i for i,n in collections.Counter(RANK).items() if n>1]),
+            ('juegos de las listas o de KNOWN sin puesto en RANK',[i for i in {**listed,**KNOWN} if i not in place]),
+            ('juegos de RANK que no están en ninguna lista ni en KNOWN',
+                [i for i in place if i not in listed and i not in KNOWN]),
+            ('juegos en las listas y también en KNOWN',[i for i in KNOWN if i in listed])):
+        if ids: raise ValueError(f"{problem}: {', '.join(f'{i} {names.get(i)}' for i in ids)}")
     button={i:(cat,extra) for cat,extra,games in LISTS.values() for i in games}
-    return [dict(r,cat=cat,extra=extra) for r in catalog for cat,extra in[button.get(r['id'],(OTHERS,0))]]
+    return [dict(r,cat=cat,extra=extra,rank=place.get(r['id'],len(RANK)))
+            for r in catalog for cat,extra in[button.get(r['id'],(OTHERS,0))]]
