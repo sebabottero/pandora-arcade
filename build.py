@@ -41,9 +41,10 @@ def load_font(game):
     from PIL import ImageFont   # here, not at the top: the tests run without Pillow
     return ImageFont.truetype(f'{game}/dx.en.1280x720/ttfs/{ROWFONT}',ROWSIZE)
 def order(cat):
-    """Alphabetical, favourites too: the console lists them first by itself, and again in their place."""
+    """Most popular first (rank, from classics.apply; a game without one counts as 0), then alphabetical. Favourites too:
+    the console lists them first by itself, and again in their place."""
     k=[r for r in cat if r['keep']]
-    return sorted(k,key=lambda r:(re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
+    return sorted(k,key=lambda r:(r.get('rank',0),re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
 def read_favs(game):
     """Favourites marked on the console itself: config.bin is indexed by position, ordered by id."""
     db=sqlite3.connect(f'file:{game}/games4000.db?mode=ro&immutable=1',uri=True)

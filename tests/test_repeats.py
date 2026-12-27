@@ -138,7 +138,8 @@ class Built(test_build.Fake):
 
     def setUp(self):
         super().setUp()
-        for patch in (mock.patch.object(classics, 'apply', REAL), mock.patch.object(classics, 'LISTS', self.LISTS)):
+        for patch in (mock.patch.object(classics, 'apply', REAL),
+                      mock.patch.multiple(classics, LISTS=self.LISTS, KNOWN={}, RANK=(1, 7, 5, 9))):
             patch.start()
             self.addCleanup(patch.stop)
         records = data_folder(self.temp / 'data', [], GAMES)
@@ -169,7 +170,7 @@ class Built(test_build.Fake):
 
     def test_criterion_5_given_a_listed_game_hidden_as_a_repeat_then_the_build_stops_before_writing(self):
         lists = {'Naves': (3, 0, {2: 'Life Force'})}
-        with mock.patch.object(classics, 'LISTS', lists):
+        with mock.patch.multiple(classics, LISTS=lists, RANK=(2,)):
             self.assert_refused('2 Life Force', self.out, game=self.named, catalog=self.catalog)
 
 
