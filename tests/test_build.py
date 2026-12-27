@@ -313,6 +313,72 @@ class WesternNames(Fake):
         db.close()
 
 
+class SameNames(Fake):
+    """The stub font is 10 px a character: 38 fit in a row, and a longer name is 35 and "..."."""
+
+    def shown(self, *labels):
+        """What each game reads in the menu, by language."""
+        games = [dict(game(i, f'g{i}'), label=label) for i, label in enumerate(labels, 1)]
+        source = self.temp / 'long'
+        card(source, games)
+        self.build(self.out, game=source, catalog=games)
+        db = sqlite3.connect(self.out / 'games4000.db')
+        of = dict(db.execute('select game, id from tbl_game'))
+        names = {}
+        for language in build.LANGS:
+            rows = dict(db.execute(f'select id, name from tbl_{language}'))
+            names[language] = [rows[of[f'g{i}']] for i in range(1, len(labels) + 1)]
+        db.close()
+        shutil.rmtree(self.out)
+        shutil.rmtree(source)
+        for language in ('en', 'sp'):
+            self.assertTrue(all(FONT.getlength(name) <= build.ROWPX for name in names[language]), names[language])
+        self.assertEqual(names['en'], names['sp'])
+        return names
+
+    def test_names_cut_to_the_same_text_show_what_tells_them_apart(self):
+        turtles = 'Teenage Mutant Ninja Hero Turtles '
+        names = self.shown(turtles + 'II - The Arcade Game', turtles + 'III - The Manhattan Project')
+        self.assertEqual(names['en'], ['Teenage Mutant Ninja Hero Turtle... II', 'Teenage Mutant Ninja Hero Turtl... III'])
+
+    def test_the_start_gets_shorter_to_leave_room_and_the_dash_is_not_shown(self):
+        start = 'Advanced Dungeons and Dragons Series - '
+        names = self.shown(start + 'Dragons of Flame', start + 'Heroes of the Lance - Part')
+        self.assertEqual(names['en'], ['Advanced Dungeons... Dragons of Flame', 'Advanced Dungeo... Heroes of the Lance'])
+
+    def test_a_game_with_nothing_after_the_shared_start_keeps_its_cut_name(self):
+        rangers = "Disney's Chip 'n Dale Rescue Rangers"
+        names = self.shown(rangers + ' - The Game', rangers + ' - The Game 2')
+        self.assertEqual(names['en'], ["Disney's Chip 'n Dale Rescue Ranger...", "Disney's Chip 'n Dale Rescue Rang... 2"])
+
+    def test_a_subtitle_right_after_the_shared_start_is_shown_without_its_dash(self):
+        rangers = "Disney's Chip 'n Dale Rescue Rangers Go"
+        names = self.shown(rangers, rangers + ' - Returns')
+        self.assertEqual(names['en'], ["Disney's Chip 'n Dale Rescue Ranger...", "Disney's Chip 'n Dale Rescu... Returns"])
+
+    def test_a_very_long_ending_is_cut_and_part_of_the_start_stays(self):
+        start = 'The Legend of the Seven Golden Cities '
+        names = self.shown(start + 'A' * 40, start + 'B' * 40)
+        self.assertEqual(names['en'], ['The Legen... ' + 'A' * 22 + '...', 'The Legen... ' + 'B' * 22 + '...'])
+
+    def test_a_cut_name_that_no_other_game_has_stays_as_it_was(self):
+        labels = ('Teenage Mutant Ninja Turtles III - The Manhattan Project', 'Contra')
+        self.assertEqual(self.shown(*labels)['en'], ['Teenage Mutant Ninja Turtles III...', 'Contra'])
+
+    def test_the_asian_names_of_an_added_game_stay_cut_as_before(self):
+        turtles = 'Teenage Mutant Ninja Hero Turtles '
+        games = [dict(game(i, f'g{i}', added=True), label=turtles + n) for i, n in enumerate(('II - Arcade', 'III - Project'), 1)]
+        card(self.temp / 'long', games)
+        self.build(self.out, game=self.temp / 'long', catalog=games)
+        db = sqlite3.connect(self.out / 'games4000.db')
+        for language in ('cn', 'ko', 'tw'):
+            self.assertEqual([name for name, in db.execute(f'select name from tbl_{language} order by id')],
+                             [build.fit(r['label'], FONT) for r in games])
+        keys = [key for key, in db.execute('select idx from tbl_en order by id')]
+        self.assertEqual(keys, [build.searchkey(r['label']) for r in games])
+        db.close()
+
+
 class Guard(Fake):
     PROTECTED = 'carpeta protegida.*Documents/Pandora'
 

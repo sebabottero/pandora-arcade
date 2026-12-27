@@ -37,6 +37,22 @@ def fit(label,font):
     if font.getlength(label)<=ROWPX: return label
     while font.getlength(label+'...')>ROWPX: label=label[:-1]
     return label.rstrip(' -:')+'...'
+def shown(labels,font):
+    """label -> the text of its row. Labels cut to the same text get a shorter start and the words that tell them apart."""
+    cuts={}
+    for label in labels: cuts.setdefault(fit(label,font),set()).add(label)
+    texts={}
+    for cut,same in cuts.items():
+        shared=os.path.commonprefix([label.split() for label in same])   # whole words; a label alone shares them all
+        for label in same:
+            tail=' '.join(label.split()[len(shared):]).lstrip('- ').split(' - ')[0]
+            texts[label]=cut
+            if shared and tail:
+                start=' '.join(shared)
+                # a very long ending: the start keeps a third of the row and fit() cuts the ending
+                while font.getlength(start+'... '+tail)>ROWPX and font.getlength(start+'...')>ROWPX/3: start=start[:-1]
+                texts[label]=fit(start.rstrip(' -:')+'... '+tail,font)
+    return texts
 def load_font(game):
     from PIL import ImageFont   # here, not at the top: the tests run without Pillow
     return ImageFont.truetype(f'{game}/dx.en.1280x720/ttfs/{ROWFONT}',ROWSIZE)
@@ -59,12 +75,14 @@ def write_db(src,dst,games,font):
     names={l:{r[0]:r[1:] for r in c.execute(f'select id,name,idx from tbl_{l}')} for l in LANGS}
     c.execute('delete from tbl_game')
     for l in LANGS: c.execute(f'delete from tbl_{l}')
+    western=shown([balanced(r['label']) for r in games],font)
     for i,r in enumerate(games,1):
         g=dict(old[r['id']])
         g.update(id=i,game=r['game'],suffix=r['suffix'],emu_type=r['emu'],game_type=r['cat'],extra_info=FAV if r['fav'] else r['extra'] if r['extra'] in(3,4) else NONE)
         c.execute(f"insert into tbl_game({','.join(cols)}) values({','.join('?'*len(cols))})",[g[k] for k in cols])
         for l in LANGS:
-            n=(fit(balanced(r['label']),font),searchkey(r['label'],r.get('alt',())))
+            label=balanced(r['label'])
+            n=(western[label] if l in('en','sp') else fit(label,font),searchkey(r['label'],r.get('alt',())))
             if l in('cn','ko','tw') and r['id'] in names[l] and not r.get('added'): n=names[l][r['id']]
             c.execute(f'insert into tbl_{l}(id,name,idx) values(?,?,?)',(i,*n))
     db.commit(); c.execute('vacuum'); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; db.close()
