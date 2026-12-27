@@ -19,6 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import build  # noqa: E402
+import classics  # noqa: E402
 from test_catalog import data_folder, run_catalog  # noqa: E402
 
 COLUMNS = ('id', 'game', 'suffix', 'game_type', 'emu_type', 'extra_info', 'max_life', 'min_life', 'difficulty',
@@ -83,7 +84,9 @@ class Fake(unittest.TestCase):
         (self.theme / 'info.json').write_text('{}')
         (self.theme / 'aus' / 'main.aus').write_bytes(b'art')
         self.out = self.temp / 'out'
-        for patch in (mock.patch.dict(os.environ, {'HOME': str(self.home)}), mock.patch.dict(sys.modules, {'PIL': PIL})):
+        # the fake catalog has none of the listed classics: tests/test_classics.py covers the lists
+        for patch in (mock.patch.dict(os.environ, {'HOME': str(self.home)}), mock.patch.dict(sys.modules, {'PIL': PIL}),
+                      mock.patch.object(classics, 'apply', lambda catalog: catalog)):
             patch.start()
             self.addCleanup(patch.stop)
         self.addCleanup(os.chdir, os.getcwd())
