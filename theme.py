@@ -58,8 +58,8 @@ def tinted(src,color,floor):
 for cat,color in [*CAT.items(),('add',SOFT)]:
     src=load(f'icon_01_{cat}')
     save(f'icon_01_{cat}',tinted(src,color,.55)); save(f'icon_02_{cat}',tinted(src,BG,.7))
-# The firmware draws the favourite mark over the game number (console test): a small star on the left edge leaves room for it.
-fav=canvas('icon_fav'); fav.alpha_composite(star(13,BG),(0,8)); fav.alpha_composite(star(9,YELLOW),(2,10)); save('icon_fav',fav)
+# On a favourite the firmware draws this mark instead of the number (console test). The dark rim shows it on the yellow row.
+fav=canvas('icon_fav'); fav.alpha_composite(star(30,BG),(1,0)); fav.alpha_composite(star(22,YELLOW),(5,4)); save('icon_fav',fav)
 
 # menu: the selected tile is solid yellow with dark text
 TILES=[('class_latest','Recientes',SOFT),('class_search','Buscar',SOFT),('class_3d','Favoritos',YELLOW),('class_3p4p','3-4 jugadores',SOFT),
