@@ -1,11 +1,15 @@
 """Generate the new look for dx.en.1280x720 from the factory art. Output: only the changed files.
 
 Usage: theme.py GAME_DIR [OUT_DIR]. The data folder (PANDORA_DATA, or next to this script) holds key.bin and
-fonts/ (Bungee and Rubik, used only inside images: the firmware keeps drawing its text with OpenSans)."""
+fonts/ (Bungee and Rubik, used only inside images: the firmware keeps drawing its text with OpenSans) and
+icons/ (the button drawings as PNG: only their alpha is used)."""
 import json,math,os,struct,sys,zlib
 from PIL import Image,ImageDraw,ImageFont
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
-S=sys.argv[1]+'/dx.en.1280x720'; T=sys.argv[2] if len(sys.argv)>2 else H+'/theme'; os.makedirs(T+'/aus',exist_ok=True)
+S=sys.argv[1]+'/dx.en.1280x720'; T=sys.argv[2] if len(sys.argv)>2 else H+'/theme'
+ICON={n:Image.open(f'{H}/icons/{n}.png').getchannel('A') for n in   # first: a missing one must stop before writing
+      ('soccer_ball','boxing_glove','joystick','rocket','video_game','package')}
+os.makedirs(T+'/aus',exist_ok=True)
 KEY=open(H+'/key.bin','rb').read()
 xor=lambda b:(int.from_bytes(b,'big')^int.from_bytes((KEY*(len(b)//len(KEY)+1))[:len(b)],'big')).to_bytes(len(b),'big')
 def load(n):
@@ -17,7 +21,9 @@ def save(n,im):
     open(f'{T}/aus/{n}.aus','wb').write(b'\xffZAUSTAR'+struct.pack('<5I',im.width,im.height,c,im.width*c,len(z))+z)
 
 BG=(11,14,26); YELLOW=(255,206,31); PANEL=(21,26,43); LINE=(62,74,112); WHITE=(255,255,255); SOFT=(206,214,235)
-CAT={'fight':(255,107,74),'pass':(74,222,128),'shoot':(56,189,248),'sport':(167,139,250),'puzzle':(244,114,182)}
+# the firmware's name of each game type -> colour and drawing of its button and its row icons
+CAT={'fight':((255,107,74),'boxing_glove'),'pass':((74,222,128),'joystick'),'shoot':((56,189,248),'rocket'),
+     'sport':((244,114,182),'video_game'),'puzzle':((214,220,235),'package')}
 def font(size,name='Rubik',weight='Bold'):
     f=ImageFont.truetype(f'{H}/fonts/{name}.ttf',size)
     if name=='Rubik': f.set_variation_by_name(weight)
@@ -31,6 +37,7 @@ def panel(im,box,radius=16,fill=PANEL,line=LINE,width=2):
 def stamp(im,xy,mask,color):
     """Paint color through the mask."""
     layer=Image.new('RGBA',mask.size,color+(0,)); layer.putalpha(mask); im.alpha_composite(layer,xy)
+def draw(im,xy,size,icon,color): stamp(im,xy,ICON[icon].resize((size,size),Image.LANCZOS),color)
 def star(size,color):
     big=Image.new('RGBA',(size*4,size*4)); c=size*2
     pts=[(c+(c if i%2==0 else c*.45)*math.sin(i*math.pi/5),c-(c if i%2==0 else c*.45)*math.cos(i*math.pi/5)) for i in range(10)]
@@ -46,7 +53,7 @@ for i in range(1,9):   # the animation only breathes a little
     panel(r,(2,5,572,59),10,tuple(int(v*k) for v in YELLOW),None,0); save(f'select_0{i}',r)
 
 def tinted(src,color,floor):
-    """A factory pictogram in one colour; its own light and shade stay, so a ball still looks like a ball."""
+    """A factory pictogram in one colour; its own light and shade stay."""
     a=src.getchannel('A'); light=src.convert('L')
     seen=[v for v,o in zip(light.tobytes(),a.tobytes()) if o>200]; lo,hi=min(seen),max(seen)
     shade=light.point(lambda v:int(255*(floor+(1-floor)*min(1,max(0,(v-lo)/max(1,hi-lo))))))
@@ -55,20 +62,23 @@ def tinted(src,color,floor):
         stamp(out,(0,0),Image.composite(shade,Image.new('L',src.size),a.point(lambda v:255 if v>60 else 0)),BG)
     else: stamp(out,(0,0),a,(0,0,0)); out=Image.composite(Image.merge('RGBA',[*(shade.point(lambda s,c=c:s*c//255) for c in color),a]),out,a)
     return out
-for cat,color in [*CAT.items(),('add',SOFT)]:
-    src=load(f'icon_01_{cat}')
-    save(f'icon_01_{cat}',tinted(src,color,.55)); save(f'icon_02_{cat}',tinted(src,BG,.7))
+for cat,(color,icon) in CAT.items():
+    for n,ink in(('01',color),('02',BG)):   # 02 is the one on the yellow row
+        im=canvas(f'icon_{n}_{cat}'); draw(im,(16,16),32,icon,ink); save(f'icon_{n}_{cat}',im)
+src=load('icon_01_add'); save('icon_01_add',tinted(src,SOFT,.55)); save('icon_02_add',tinted(src,BG,.7))
 # On a favourite the firmware draws this mark instead of the number (console test). The dark rim shows it on the yellow row.
 fav=canvas('icon_fav'); fav.alpha_composite(star(30,BG),(1,0)); fav.alpha_composite(star(22,YELLOW),(5,4)); save('icon_fav',fav)
 
 # menu: the selected tile is solid yellow with dark text
-TILES=[('class_latest','Recientes',SOFT),('class_search','Buscar',SOFT),('class_3d','Favoritos',YELLOW),('class_3p4p','3-4 jugadores',SOFT),
-       ('class_type_fight','Peleas',CAT['fight']),('class_type_pass','Acción',CAT['pass']),('class_type_shoot','Disparos',CAT['shoot']),
-       ('class_type_sport','Deportes',CAT['sport']),('class_type_puzzle','Puzzle',CAT['puzzle'])]
-def tile(name,label,color,on):
+TILES=[('class_latest','Recientes',SOFT,None),('class_search','Buscar',SOFT,None),('class_3d','Favoritos',YELLOW,None),
+       ('class_3p4p','Deportes',(167,139,250),'soccer_ball'),   # the 3-4 player button
+       *((f'class_type_{cat}',label,*CAT[cat]) for cat,label in
+         zip(CAT,('Peleas','Arcade 80s','Naves','Consola','Otros'),strict=True))]
+def tile(name,label,color,icon,on):
     im=canvas(name); ink=BG if on else color
     panel(im,(19,19,167,167),20,YELLOW if on else (32,39,62),YELLOW if on else LINE)
     if name=='class_3d': im.alpha_composite(star(84,ink),(51,34))
+    elif icon: draw(im,(47,33),92,icon,ink)
     else:   # keep the factory pictogram: lift it off its dark tile by brightness
         ic=load(name).crop((30,20,156,122)).convert('RGB')
         mask=ic.convert('HSV').split()[2].point(lambda v:max(0,min(255,int((v-70)*2.6))))
@@ -76,8 +86,8 @@ def tile(name,label,color,on):
         stamp(im,(30,24),Image.composite(light,Image.new('L',ic.size),mask),ink)
     text(im,(93,144),label,font(22),BG if on else WHITE,maxw=140); return im
 menu=canvas('class_bg'); panel(menu,(2,2,527,523),22,(16,21,37))
-for i,(n,label,color) in enumerate(TILES):
-    save(n,tile(n,label,color,True)); menu.alpha_composite(tile(n,label,color,False),(12+154*(i%3),8+158*(i//3)))
+for i,(n,*look) in enumerate(TILES):
+    save(n,tile(n,*look,True)); menu.alpha_composite(tile(n,*look,False),(12+154*(i%3),8+158*(i//3)))
 save('class_bg',menu)
 
 # header: the firmware writes the numbers at x=140 (time) and x=145 (page) inside these images

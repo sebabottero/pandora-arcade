@@ -2,6 +2,7 @@
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR. catalog.json is read from PANDORA_DATA, else from next to this script."""
 import json,re,struct,sqlite3,shutil,os,sys,time
+import classics
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
 ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
@@ -81,7 +82,7 @@ def build(game,out,catalog,theme):
     if os.path.realpath(out)!=out: raise ValueError(f'la ruta de salida tiene enlaces en bucle: {out}')
     check_out(game,out)
     if not os.path.isfile(theme+'/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}')
-    games=order(catalog)
+    games=order(classics.apply(catalog))
     for r in games:     # the name comes from the card's DB: a "../" in it must not write elsewhere
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere

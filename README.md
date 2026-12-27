@@ -5,7 +5,8 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | File | What it does |
 |---|---|
 | `identify.py` | Matches every game in the console database to its real title |
-| `catalog.py` | Removes duplicates, shows Western names, assigns categories and hides NES games only in Japanese or Chinese that need reading |
+| `catalog.py` | Removes duplicates, shows Western names, sorts by genre (`classics.py` sets the buttons) and hides NES games only in Japanese or Chinese that need reading |
+| `classics.py` | The lists of classics behind the category buttons, applied by `build.py` |
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to a new or empty output folder |
 | `preview.py` | Draws simulated console screens |
@@ -22,10 +23,16 @@ Tests: `python3 -m unittest discover -s tests` (standard library only).
 
 ## Data folder
 
-The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`) next to themselves.
+The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
 `identify.py` always uses its own folder.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
+
+### Category buttons
+
+`build.py` puts each game under one button with `classics.py`: Deportes, Peleas, Arcade 80s, Naves and Consola are lists
+of catalog ids, and Otros holds the rest (and Deportes too). `theme.py` draws the buttons with the PNG files in `icons/`
+(Fluent Emoji, MIT). See `docs/decisions/003-classic-categories.md`.
 
 ### Western names
 
@@ -49,4 +56,4 @@ python3 prototipo/armar.py [<GAME folder> <es-theme-carbon folder>]     # the Ba
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
-It stops before writing anything if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a game in `classics.py` is missing or hidden in the catalog, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
