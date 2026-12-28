@@ -29,7 +29,7 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | What | Used by |
 |---|---|
 | `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
-| `meta/western_names.tsv` | `catalog.py` |
+| `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
 

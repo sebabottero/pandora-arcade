@@ -72,4 +72,5 @@ favourites has not been checked there yet.
   belong to their owners and are used only to identify the games.
 - **No games here:** no ROMs, BIOS, factory art, firmware or keys, and no links to them. Use it only with content you have the right to use.
 - **Licence:** the code is [MIT](LICENSE.md). It does not cover `prototipo/batocera.html`, a page removed from the repo but still in
-  its history: it imitated [es-theme-carbon](https://github.com/fabricecaruso/es-theme-carbon) by Fabrice Caruso (CC BY-NC-SA).
+  its history: it imitated [es-theme-carbon](https://github.com/fabricecaruso/es-theme-carbon) by Fabrice Caruso (CC BY-NC-SA),
+  based on Carbon by Eric Hettervik and simple by Nils Bonenberger.
