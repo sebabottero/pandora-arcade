@@ -2,7 +2,7 @@
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
 this script. FAVOURITES_DIR has the games4000.db and config.bin read from the card: its marks replace the catalog's."""
-import json,re,struct,sqlite3,shutil,os,sys,time
+import json,re,struct,sqlite3,shutil,os,sys
 from pathlib import Path
 import classics
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
@@ -104,7 +104,8 @@ def write_db(src,dst,games,font):
             n=(western[label] if l in('en','sp') else fit(label,font),searchkey(r['label'],r.get('alt',())))
             if l in('cn','ko','tw') and r['id'] in names[l] and not r.get('added'): n=names[l][r['id']]
             c.execute(f'insert into tbl_{l}(id,name,idx) values(?,?,?)',(i,*n))
-    db.commit(); c.execute('vacuum'); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; db.close()
+    db.commit(); c.execute('vacuum'); check=c.execute('pragma integrity_check').fetchone()[0]; db.close()
+    if check!='ok': raise ValueError(f'la base generada está dañada: {check}')
 def check_out(game,out):
     """The real path of out. Refuse one that could touch the original card copy or the source folder, or that holds files."""
     out=os.path.realpath(out)   # check and write the same path: ".." after a symlink is not what the text says
@@ -152,8 +153,4 @@ def build(game,out,catalog,theme,favs=None):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')
     return dict(games=len(games),favs=sum(r['fav'] for r in games),copied=copied)
-def backup(game,root=H+'/backups'):
-    d=f"{root}/{time.strftime('%Y%m%d-%H%M%S')}"; os.makedirs(d)
-    for f in('games4000.db','config.bin','rcp_roms','configknl.bin','gameenv.bin','bi.bin','lang'): shutil.copyfile(f'{game}/{f}',f'{d}/{f}')
-    shutil.copytree(game+'/dx.en.1280x720',d+'/dx.en.1280x720',copy_function=shutil.copyfile); return d
 if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5]))

@@ -21,7 +21,7 @@ Every rule in this section is either `E:` (a test fails CI when it breaks) or en
 - E: `build.py` and `theme.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` in `tests/test_theme.py`.
 - E: `card.py` writes only to the card asked for (size and partition table; the original must equal its image), saves what it replaces before writing, and leaves partition 3 as type 0x83. Why: the card may hold the only copy of what was on it, and the console does not start from a wrong table. Test: `tests/test_card.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
-- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `preview.py` and `backup()` do not block it. (until 2027-01-31)
+- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `preview.py` does not block it. (until 2027-01-31)
 
 ## Risk tiers
 | Tier | Examples | Review before merge |

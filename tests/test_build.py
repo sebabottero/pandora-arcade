@@ -374,6 +374,28 @@ class Content(Fake):
         self.assertEqual(snapshot(self.home), before)
 
 
+    def test_a_database_that_fails_the_integrity_check_stops_the_build(self):
+        db = sqlite3.connect(self.game / 'games4000.db')
+        db.execute('create table damaged(n check(n > 0))')   # build.py leaves it as it is, bad row included
+        db.execute('pragma ignore_check_constraints = 1')
+        db.execute('insert into damaged values(-1)')
+        db.commit()
+        db.close()
+        opened, connect = [], sqlite3.connect
+
+        def recorded(*args, **kwargs):
+            opened.append(connect(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(build.sqlite3, 'connect', recorded), \
+                self.assertRaisesRegex(ValueError, 'dañada.*CHECK constraint'):
+            self.build(self.out)
+        self.assertFalse((self.out / 'games4000.db').exists())
+        for db in opened:
+            with self.assertRaises(sqlite3.ProgrammingError):    # closed, also the one that failed
+                db.execute('select 1')
+
+
 class SearchKey(unittest.TestCase):
     LONG = 'Rockman 3 - Dr. Wily no Saigo!'
 
@@ -476,6 +498,11 @@ class SameNames(Fake):
         rangers = "Disney's Chip 'n Dale Rescue Rangers Go"
         names = self.shown(rangers, rangers + ' - Returns')
         self.assertEqual(names['en'], ["Disney's Chip 'n Dale Rescue Ranger...", "Disney's Chip 'n Dale Rescu... Returns"])
+
+    def test_names_cut_to_the_same_text_with_no_word_in_common_keep_the_cut_name(self):
+        word = 'Supercalifragilisticexpialidocious'
+        names = self.shown(word + 'erness', word + 'erwise')    # one word each, the same for 36 characters
+        self.assertEqual(names['en'], [word + 'e...'] * 2)
 
     def test_a_very_long_ending_is_cut_and_part_of_the_start_stays(self):
         start = 'The Legend of the Seven Golden Cities '
