@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -237,6 +238,27 @@ class WesternNames(unittest.TestCase):
                     self.run_main(names)
                 self.assertFalse((self.temp / 'data' / 'catalog.json').exists())
                 self.temp = self.temp.parent
+
+
+class ConfigSize(unittest.TestCase):
+    def test_a_config_bin_of_another_size_is_refused_before_writing(self):
+        # python -O drops asserts, and this run keeps its own: that case needs a process of its own
+        run = 'import sys, pathlib, test_catalog; test_catalog.run_catalog(*map(pathlib.Path, sys.argv[1:]))'
+        env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.abspath(__file__)), PYTHONDONTWRITEBYTECODE='1')
+        for flags in ([], ['-O']):
+            # one row short, and one row too many: the second one reads fine if nothing checks the size
+            for extra in (-1, 1):
+                with self.subTest(flags=flags, extra=extra), tempfile.TemporaryDirectory() as temp:
+                    data, game = Path(temp) / 'data', Path(temp) / 'game'
+                    records = data_folder(data)
+                    game.mkdir()
+                    (game / 'config.bin').write_bytes(bytes(16 * (len(records) + extra)))
+                    (game / 'rcp_roms').write_text('0\n')
+                    done = subprocess.run([sys.executable, *flags, '-c', run, str(data), str(game)],
+                                          env=env, capture_output=True, text=True)
+                    self.assertIn('ValueError: config.bin does not match the DB', done.stderr)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertFalse((data / 'catalog.json').exists())
 
 
 if __name__ == '__main__':
