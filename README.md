@@ -78,8 +78,9 @@ macOS only. `PACKAGE` is an output folder of `build.py`. Put `PANDORA_DATA` afte
 sudo PANDORA_DATA=<data folder> python3 card.py write --card test <PACKAGE> --from <package on the card>
 # original card: it must still be equal to pandora-sd.img, and the whole card is read first
 sudo PANDORA_DATA=<data folder> python3 card.py write --card original <PACKAGE>
-# put back what was there before the last write
-sudo PANDORA_DATA=<data folder> python3 card.py undo --card test|original
+# put back what was there before the last write: the line of the card that was written
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card test
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card original
 ```
 
 - What the package replaces is saved first, in `<data folder>/copias-tarjeta/`. Do not delete it while you may want to undo.

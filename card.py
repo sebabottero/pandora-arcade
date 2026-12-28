@@ -4,7 +4,7 @@ Usage: sudo PANDORA_DATA=<data folder> python3 card.py write --card test|origina
        sudo PANDORA_DATA=<data folder> python3 card.py undo --card test|original
 --image diskN rehearses on an attached disk image, without sudo. --from (test card only) is the package on the card now.
 What is replaced is saved first under PANDORA_DATA/copias-tarjeta/. Rules: docs/decisions/006-card-script.md."""
-import argparse, contextlib, hashlib, json, os, plistlib, re, shutil, signal, sqlite3, struct, subprocess, sys, time
+import argparse, contextlib, fcntl, hashlib, json, os, plistlib, re, shutil, signal, sqlite3, struct, subprocess, sys, time
 from pathlib import Path
 
 SIZES = {'test': 63_864_569_856, 'original': 31_299_993_600}
@@ -63,9 +63,12 @@ class Disk:
     def unmount(self):
         self.diskutil('unmountDisk', f'/dev/{self.name}')
 
-    def mount(self):
-        self.diskutil('mount', 'nobrowse', f'{self.name}s3')
-        return self.info(f'{self.name}s3').get('MountPoint')
+    def mount(self, read_only=False):
+        self.diskutil('mount', *(['readOnly'] if read_only else []), 'nobrowse', f'{self.name}s3')
+        info = self.info(f'{self.name}s3')
+        if read_only and info.get('WritableVolume'):
+            raise Stop('macOS no abrió la partición en modo de solo lectura')
+        return info.get('MountPoint')
 
     def eject(self):
         self.diskutil('eject', f'/dev/{self.name}')
@@ -87,11 +90,21 @@ def read(path):
         return None
 
 
+def sync_to_disk(fd):
+    """macOS fsync leaves the data in the drive's cache; F_FULLFSYNC does not, where it is accepted."""
+    full = getattr(fcntl, 'F_FULLFSYNC', None)
+    if full is not None:
+        with contextlib.suppress(OSError):
+            fcntl.fcntl(fd, full)
+            return
+    os.fsync(fd)
+
+
 def write_synced(path, data):
     with open(path, 'wb') as f:
         f.write(data)
         f.flush()
-        os.fsync(f.fileno())
+        sync_to_disk(f.fileno())
 
 
 def store(path, data):
@@ -102,7 +115,7 @@ def store(path, data):
 def fsync_folder(path):
     fd = os.open(path, os.O_RDONLY)
     try:
-        os.fsync(fd)
+        sync_to_disk(fd)
     finally:
         os.close(fd)
 
@@ -153,7 +166,7 @@ def load_package(folder):
 def find(kind, image):
     """The one disk this run may touch. Never guesses."""
     size = SIZES[kind]
-    if image:
+    if image is not None:
         if not re.fullmatch(r'disk\d+', image):
             raise Stop(f'{image}: --image necesita un nombre como disk4')
         try:
@@ -217,8 +230,9 @@ def restore(disk):
             signal.signal(number, handler)
 
 
-def mount(disk):
-    folder = disk.mount()
+def mount(disk, read_only=False):
+    disk.unmount()      # a volume that is already mounted, also by macOS itself, would stay as it is
+    folder = disk.mount(read_only)
     if not folder or not Path(folder, 'dx.en.1280x720').is_dir():
         raise Stop('no encuentro los juegos en la partición 3')
     return Path(folder)
@@ -226,10 +240,10 @@ def mount(disk):
 
 @contextlib.contextmanager
 def opened(disk):
-    """The games partition, mounted. The type byte is back to 0x83 however this ends."""
+    """The games partition can be mounted inside. The type byte is back to 0x83 however this ends."""
     try:
         set_type(disk, FAT32)
-        yield mount(disk)
+        yield
     finally:
         restore(disk)
 
@@ -240,8 +254,13 @@ class Saves:
         self.root, self.who = root, dict(card=card, rehearsal=rehearsal, serial=serial)
         self.all = []
         for path in root.glob('*/journal.json'):
-            journal = json.loads(path.read_text())
-            self.all.append((journal['n'], path.parent, journal))
+            try:
+                journal = json.loads(path.read_text())
+                journal['card'], journal['rehearsal'], journal['serial'], journal['state'], journal['package']
+                self.all.append((int(journal['n']), path.parent, journal))
+            except (OSError, ValueError, KeyError, TypeError) as e:     # it may be the only way back: never skipped
+                raise Stop(f'no puedo leer el diario de la copia guardada. Mira esta carpeta antes de seguir: '
+                           f'{path.parent}') from e
         self.all.sort(key=lambda entry: entry[0])
         self.mine = [(folder, j) for _, folder, j in self.all if all(j[k] == v for k, v in self.who.items())]
 
@@ -276,9 +295,12 @@ def give_back(root):
             os.chown(path, *ids)
 
 
-def check_from(card, source):
+def check_from(card, source, package):
     """The test card must hold the package in source, and the favourites it was built with."""
     if read(card / DB) != source[DB]:
+        if read(card / DB) == package[DB]:
+            raise Stop('la tarjeta ya tiene la lista de juegos de este paquete. Pruébala en la consola; '
+                       'para volver a lo anterior usa "undo".')
         raise Stop('la lista de juegos de la tarjeta no es la del paquete de --from')
     config = read(card / 'config.bin') or b''
     # the favourite mark is the second number of each 16-byte record
@@ -306,6 +328,9 @@ def save_card(card, folder, journal, package):
                 raise Stop(f'no pude guardar {rel}')
             journal['replaced'][rel] = sha(now)
     journal['added_folders'] = sorted({p for rel in journal['added'] for p in parents(rel) if not (card / p).is_dir()})
+    # a mount that vanished reads as "no such file": that would look like an added file
+    if not (card / 'dx.en.1280x720').is_dir() or DB not in journal['replaced']:
+        raise Stop('la partición de juegos dejó de verse mientras guardaba')
     for here, _, _ in os.walk(folder):
         fsync_folder(here)
 
@@ -345,9 +370,13 @@ def tidy(card, rels):
                 os.remove(path.with_name(name))
 
 
+def check_space(card, package):
+    if shutil.disk_usage(card).free < sum(map(len, package.values())) + (1 << 20):
+        raise Stop('no hay espacio libre suficiente en la tarjeta')
+
+
 def compare(disk, hashes, gone=()):
     """Unmount and mount again, so what is read comes from the card and not from the Mac's memory."""
-    disk.unmount()
     card = mount(disk)
     for rel, wanted in hashes.items():
         data = read(card / rel)
@@ -374,7 +403,32 @@ class Run:
         self.disk = Disk(find(self.args.card, self.args.image))
         table(self.disk)
         serial = self.disk.read(PARTITION, 512)[67:71].hex()    # FAT32 volume serial number
-        self.saves = Saves(self.root, self.args.card, bool(self.args.image), serial)
+        try:
+            self.saves = Saves(self.root, self.args.card, self.args.image is not None, serial)
+        except Stop:
+            restore(self.disk)
+            raise
+
+    def written(self):
+        """The journals of this card that reached "writing", oldest first. The others never changed a file."""
+        return [(folder, j) for folder, j in self.saves.mine if 'replaced' in j]
+
+    def check_original(self):
+        """The whole card against the image, before anything changes. A cut may have left 0x0C: read as 0x83."""
+        say('Leyendo toda la tarjeta para compararla con su imagen (varios minutos)...')
+        whole, first = hashlib.sha256(), True
+        for chunk in self.disk.chunks():
+            if first:
+                chunk, first = chunk[:TYPE_AT] + bytes([LINUX]) + chunk[TYPE_AT + 1:], False
+            whole.update(chunk)
+        if whole.hexdigest() == ORIGINAL_SHA256:
+            return
+        restore(self.disk)      # changes nothing unless a cut left 0x0C
+        if self.written():
+            raise Stop('la tarjeta original ya no es igual a su imagen porque ya se escribió una vez con este script. '
+                       'Es lo esperado y la tarjeta está bien. Para escribirla otra vez hay que cambiar el script.')
+        raise Stop('la tarjeta original no es igual a su imagen pandora-sd.img. Guarda este mensaje y no la uses '
+                   'en la consola hasta saber por qué.')
 
     def finish(self, folder, journal, state):
         self.saves.set(folder, journal, state)
@@ -390,43 +444,43 @@ class Run:
         package = load_package(args.package)
         source = load_package(args.source) if args.source else None
         self.connect()
-        opening = [(f, j) for f, j in self.saves.mine if j['state'] not in ('done', 'undone')]
-        folder, journal = opening[-1] if opening else (None, None)
+        for folder, journal in self.saves.mine:
+            if journal['state'] == 'saving':    # no file was written: start again, with every check
+                self.saves.set(folder, journal, 'cancelled')
+        unfinished = [(f, j) for f, j in self.saves.mine if j['state'] in ('writing', 'undoing')]
+        folder, journal = unfinished[-1] if unfinished else (None, None)
         if journal:
-            self.half_done = journal['state'] != 'saving'
+            self.half_done = True
             if journal['package'] != {rel: sha(data) for rel, data in package.items()}:
                 restore(self.disk)
                 raise Stop('hay una copia sin terminar con otro paquete. Termínala con ese paquete o usa "undo".')
-            if journal['state'] != 'saving':
-                check_save(folder, journal)
+            check_save(folder, journal)
             say('Sigo la copia que quedó sin terminar.')
         elif args.card == 'original':
-            say('Leyendo toda la tarjeta para compararla con su imagen (varios minutos)...')
-            whole = hashlib.sha256()
-            for chunk in self.disk.chunks():
-                whole.update(chunk)
-            if whole.hexdigest() != ORIGINAL_SHA256:
-                raise Stop('la tarjeta original no es igual a su imagen pandora-sd.img. Guarda este mensaje y no la uses '
-                           'en la consola hasta saber por qué.')
-            folder, journal = self.saves.new(package)
+            self.check_original()
         elif not source:
             restore(self.disk)
             raise Stop('para la tarjeta de prueba hace falta --from con el paquete que tiene ahora')
-        with opened(self.disk) as card:
-            if journal is None:
-                check_from(card, source)
+        with opened(self.disk):
+            if journal:
+                card = mount(self.disk)
+                check_cut(card, folder, package)
+                tidy(card, package)
+                check_space(card, package)
+                self.saves.set(folder, journal, 'writing')
+            else:       # read only until the save is complete: a cut leaves the card's bytes as they were
+                card = mount(self.disk, read_only=True)
+                if args.card == 'test':
+                    check_from(card, source, package)
                 folder, journal = self.saves.new(package)
-            if journal['state'] == 'saving':
                 say('Guardando lo que hay en la tarjeta...')
                 save_card(card, folder, journal, package)
-            else:
-                check_cut(card, folder, package)
-            tidy(card, package)
-            if shutil.disk_usage(card).free < sum(map(len, package.values())) + (1 << 20):
-                raise Stop('no hay espacio libre suficiente en la tarjeta')
-            self.saves.set(folder, journal, 'writing')
+                check_space(card, package)
+                self.saves.set(folder, journal, 'writing')
+                card = mount(self.disk)
             self.half_done = True
             say('Copiando el paquete...')
+            tidy(card, package)
             for rel in in_order(package):
                 put(card, rel, package[rel])
             tidy(card, package)
@@ -438,14 +492,12 @@ class Run:
 
     def undo(self):
         self.connect()
-        if not self.saves.mine:
-            restore(self.disk)      # a cut before the first save leaves only the type byte changed
+        if not self.written():
+            restore(self.disk)      # a cut while saving leaves only the type byte changed
             raise Stop('no hay copia guardada de esta tarjeta: no hay nada que deshacer')
-        folder, journal = self.saves.mine[-1]
-        if journal['state'] in ('undone', 'saving'):
+        folder, journal = self.written()[-1]
+        if journal['state'] == 'undone':
             restore(self.disk)
-            if journal['state'] == 'saving':    # it stopped while saving: the card was never written
-                self.saves.set(folder, journal, 'undone')
             say('El último cambio ya está deshecho: no escribí ningún archivo.')
             return
         self.half_done = journal['state'] != 'done'
@@ -453,7 +505,8 @@ class Run:
         replaced, added = journal['replaced'], journal['added']
         changed, kept = [], []
         self.saves.set(folder, journal, 'undoing')
-        with opened(self.disk) as card:
+        with opened(self.disk):
+            card = mount(self.disk)
             self.half_done = True
             tidy(card, journal['package'])
             say('Devolviendo lo que había...')
