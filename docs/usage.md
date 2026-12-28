@@ -18,6 +18,7 @@ python3 catalog.py <GAME folder> <review.md>                     # review marks:
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
 python3 pandora.py find MARIO                                    # search, change and add games for build.py: see below
+python3 page.py                                                  # browse and search them in the browser: see below
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder> [language]   # needs Pillow and ffmpeg
 python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
@@ -37,7 +38,7 @@ See `decisions/009-theme-languages.md`.
 
 The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
-`identify.py` always uses its own folder. `card.py` and `pandora.py` need `PANDORA_DATA` and stop without it.
+`identify.py` always uses its own folder. `card.py`, `pandora.py` and `page.py` need `PANDORA_DATA` and stop without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
 | What | Used by |
@@ -45,8 +46,9 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
-| `changes.json`, written by `pandora.py` | `build.py`, `pandora.py` |
-| `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py` |
+| `changes.json`, written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
+| `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
+| `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` | `page.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
 
 The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
@@ -110,6 +112,24 @@ python3 pandora.py remove 100000                     # an added game, by id or n
 - **`remove` does not delete from a card:** a file already copied there stays, unused, also after the next write.
 
 See `decisions/010-added-games.md`.
+
+### The page
+
+```sh
+python3 page.py                   # opens the page in the browser; Ctrl-C closes it
+python3 page.py --favs <folder>   # with the stars read from the card (games4000.db and config.bin)
+```
+
+- **What it shows:** a tab for all the games, one for the favourites and one for each category, in the order of the console.
+  The search box finds any part of a name, in every category, as `find` does.
+  The tab for all the games lists each one once, while the console repeats the favourites on top of its own list.
+- **Read only:** stars cannot be tapped, and nothing reaches `changes.json` or the card. Reload to see what `pandora.py` saved.
+- **Stars:** those of the last `--favs`, which is checked and copied to `last-read/`, and the saved changes. A folder that
+  does not fit the games stops the command and the last copy stays. Without any copy they are those of the catalog, and the
+  page says so.
+- **Only this computer:** it listens on 127.0.0.1, under an address with a secret that changes on each run.
+
+The page and its messages are in Spanish. See `decisions/011-local-page.md`.
 
 ### Category buttons
 
