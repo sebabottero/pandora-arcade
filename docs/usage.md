@@ -17,19 +17,20 @@ mv identified.json "$PANDORA_DATA"/                              # catalog.py re
 python3 catalog.py <GAME folder> <review.md>                     # review marks: [x] visible, [?] visible and doubtful
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
+python3 pandora.py find MARIO                                    # search, and save changes for build.py: see below
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs Pillow and ffmpeg
 python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
-It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, if `changes.json` is damaged or names a game that is missing, hidden or another one, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.
 
 ## Data folder
 
 The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
-`identify.py` always uses its own folder. `card.py` needs `PANDORA_DATA` and stops without it.
+`identify.py` always uses its own folder. `card.py` and `pandora.py` need `PANDORA_DATA` and stop without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
 | What | Used by |
@@ -37,6 +38,7 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
+| `changes.json`, written by `pandora.py` | `build.py`, `pandora.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
 
 The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
@@ -51,8 +53,29 @@ shares with the others, or when those names do not all start with the same word.
 ### Favourites and added games
 
 `build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]`: the last folder has the `games4000.db` and `config.bin` read from the
-card, and its marks replace the favourites of the catalog. An added game gets a file name without spaces, and a GBA one its
+card, and its marks replace the favourites of the catalog. A favourite saved with `pandora.py` wins over both. An added game gets a file name without spaces, and a GBA one its
 `.cfg`. See `decisions/007-card-favourites.md`.
+
+### Change favourites and categories
+
+```sh
+python3 pandora.py find contra                 # id, system, category, favourite (★ or -) and name of each visible match
+python3 pandora.py find contra --favs <folder> # the same, with the marks read from the card (the folder that build.py takes)
+python3 pandora.py fav 557                     # by id
+python3 pandora.py unfav "super contra"        # or by a part of the name
+python3 pandora.py cat 557 Naves               # Arcade, Naves, Peleas, "Beat 'em up", Deportes or Otros
+```
+
+- **Nothing reaches the card yet:** each change is saved in `changes.json`, in the data folder, and the next `build.py` uses it.
+  Running `catalog.py` again does not lose it.
+- **More than one match:** `fav`, `unfav` and `cat` change nothing and list the candidates, to choose one by id.
+- **A number is always an id:** `fav 1942` marks the game with id 1942, not the game called 1942. The command shows which game it
+  changed and lists the ones with that number in their name.
+- **A saved change stays** until another one replaces it, and wins over the mark made on the console. To drop one, delete its entry
+  from `changes.json`. `build.py` asks for that when the game is no longer visible.
+- **Deportes:** the console does not show a favourite in that button, only in Favoritos and Otros.
+
+The messages are in Spanish. The exit code is 1 when nothing was found or changed. See `decisions/008-saved-changes.md`.
 
 ### Category buttons
 
