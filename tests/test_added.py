@@ -145,6 +145,28 @@ class Console(Added):
                 self.assertIn(existing, self.refused('add', *args))
         self.ok('add', self.file('contra.nes', NES))        # the arcade game is of another system
 
+    def test_a_title_that_differs_in_and_or_in_a_leading_the_is_the_same_game(self):
+        self.write_catalog([*FACTORY, factory(10, 'tj', 'NES', 9, '.nes', 'roms', 'Tom & Jerry'),
+                            factory(11, 'g2', 'NES', 9, '.nes', 'roms', 'The Goonies II')])
+        for title, existing in (('Tom and Jerry', 'Tom & Jerry'), ('Goonies II', 'The Goonies II'), ('Legend', None)):
+            with self.subTest(title):
+                args = 'add', self.file('other.nes', NES), '--title', title
+                if existing:
+                    self.assertIn(existing, self.refused(*args))
+                else:       # "The Legend" is a GBA game: another system
+                    self.ok(*args)
+
+    def test_a_copy_row_is_never_the_model_of_an_added_game(self):
+        copied = factory(0, 'mslugz', 'Arcade', 51, '.zip', 'roms', 'Copied', copy=['extra/a.bin', 'roms/mslugz.zip'])
+        self.write_catalog([copied, *FACTORY])
+        self.ok('add', self.zip('mslugz2.zip'))
+        self.assertEqual(self.added()['games'][0]['base'], [7, 'mslug'])
+
+    def test_add_and_remove_warn_about_a_change_that_no_longer_fits(self):
+        self.changes.write_text(json.dumps({'999999': dict(game='gone', fav=True)}))
+        self.assertIn('999999', self.ok('add', self.zip('newset.zip')))
+        self.assertIn('999999', self.ok('remove', '100000'))
+
     def test_a_file_that_is_no_game_of_these_systems_is_refused(self):
         broken = self.file('broken.zip', b'PK\x03\x04 cut')
         empty = self.file('empty.zip', b'PK\x05\x06' + bytes(18))
@@ -362,6 +384,48 @@ class Interrupted(Added):
         self.ok('add', self.file('new.nes', NES + b'second'))
         self.built()
         self.assertEqual((self.out / 'roms' / 'new.nes').read_bytes(), NES + b'second')
+
+
+class HalfDone(Added):
+    """"no cambié nada" is only said when nothing was saved."""
+
+    def failing(self, name):
+        real = os.replace
+
+        def replace(source, target):
+            if Path(target).name == name:
+                raise OSError('full')
+            real(source, target)
+
+        return mock.patch.object(os, 'replace', replace)
+
+    def says_it_was_left_half_done(self, fail, *args):
+        with fail:
+            code, text = self.run_cli(*args)
+        self.assertEqual(code, 1, text)
+        self.assertNotIn('no cambié nada', text)
+        self.assertIn('a medias', text)
+
+    def test_a_remove_that_fails_after_dropping_the_change(self):
+        self.ok('add', self.zip('newset.zip'))
+        self.ok('fav', '100000')
+        self.says_it_was_left_half_done(self.failing('added.json'), 'remove', '100000')
+
+    def test_a_remove_that_fails_at_the_copy(self):
+        self.ok('add', self.zip('newset.zip'))
+        self.says_it_was_left_half_done(mock.patch.object(Path, 'unlink', side_effect=OSError('busy')), 'remove', '100000')
+
+    def test_an_add_that_fails_after_recording_the_game(self):
+        path = self.zip('newset.zip')
+        self.ok('add', path)
+        self.ok('cat', '100000', 'Naves')
+        self.says_it_was_left_half_done(self.failing('changes.json'), 'add', path, '--emu', '51', '--cat', 'Peleas')
+
+    def test_a_failure_before_saving_anything_still_says_nothing_changed(self):
+        with self.failing('newset.zip'):
+            code, text = self.run_cli('add', self.zip('newset.zip'))
+        self.assertEqual(code, 1, text)
+        self.assertIn('no cambié nada', text)
 
 
 class Marks(Added):

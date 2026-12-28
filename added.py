@@ -43,11 +43,14 @@ def arcade_model(catalog,name,emu):
     return next(iter(build.factory(catalog,'Arcade',emu)),None)
 def same_game(rows,name,suffix,title,system,own=None):
     """The label of the game that already has this file, or this title on this system. own: the id being added again."""
-    wanted=glued(cleaning.clean(build.balanced(title)))
+    def forms(t):   # as the console searches it, and as catalog.py compares titles ("&"/"and", a leading "The")
+        t=cleaning.clean(build.balanced(t))
+        return {form for form in(glued(t),cleaning.norm(t)) if form}
+    wanted=forms(title)
     for r in rows:
         if r['id']==own: continue
         if r['suffix'].lower()==suffix and name.lower() in(r['game'].lower(),re.sub('[^A-Za-z0-9]','',r['game']).lower()): return r['label']
-        if r['keep'] and r['platform']==system and wanted and wanted in [glued(cleaning.clean(build.balanced(t))) for t in(r['label'],*r.get('alt',()))]:
+        if r['keep'] and r['platform']==system and any(wanted&forms(t) for t in(r['label'],*r.get('alt',()))):
             return r['label']
     return None
 def add(folder,catalog,added,path,title=None,cat=None,emu=None):

@@ -43,6 +43,10 @@ def one(text,games,kind='visible'):
     print(f'No cambié nada: {len(found)} juegos coinciden con {text!r}.'+(' Elegí uno por su id:' if found else ''))
     show(found)
     return None
+def saved(folder):
+    """What the commands write, to tell whether a failed one left anything behind."""
+    files=[folder/'changes.json',folder/'added.json',*sorted((folder/'added').glob('*'))]
+    return {p.name:p.read_bytes() for p in files if p.is_file() and p.suffix!='.new'}   # a temp file is nothing saved
 @contextlib.contextmanager
 def locked(folder):
     """One command at a time, from reading the saved files to saving them."""
@@ -114,8 +118,14 @@ def main(argv=None):
     add.add_argument('--emu',type=int,help='arcade: the emulator number')
     commands.add_parser('remove',help='take an added game out').add_argument('game')
     args=parser.parse_args(argv)
+    nothing='Error, no cambié nada'
     try:
         folder=data_folder()
-        with locked(folder): return run(args,folder)
-    except(ValueError,OSError,sqlite3.Error) as e: print(f'Error, no cambié nada: {e}',file=sys.stderr); return 1
+        with locked(folder):
+            before=saved(folder)
+            try: return run(args,folder)
+            except BaseException:
+                if saved(folder)!=before: nothing='Error, el cambio quedó a medias (revisalo con find y repetí el comando)'
+                raise
+    except(ValueError,OSError,sqlite3.Error) as e: print(f'{nothing}: {e}',file=sys.stderr); return 1
 if __name__=='__main__': sys.exit(main())
