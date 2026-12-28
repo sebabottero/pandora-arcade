@@ -8,7 +8,7 @@ firmware and without deleting a single ROM: a hidden game stays on the card.
 
 | | From the factory | With pandora-arcade |
 |---|---|---|
-| **Game list** | 5,451 rows | 3,024 games. Hidden: 2,041 repeats, 178 hacked versions and 206 games that need reading Japanese or Chinese |
+| **Game list** | 5,451 rows | 3,024 games. Hidden: 2,041 repeats, 178 hacked versions and 206 NES games that need reading Japanese or Chinese |
 | **Order** | The vendor's | Best known classics first |
 | **Names** | "Rockman 3" | "Mega Man 3", and searching either name finds it |
 | **Buttons** | Categories with hundreds of games | Hand-picked: arcade, shooters, fighting, beat 'em up, sports |
@@ -34,11 +34,12 @@ flowchart LR
 ## Before you try it
 
 - **Made for one model.** Other Pandora consoles may use other files. Nobody has tested them with this.
-- **Bring your own data.** You need the files of your own console, title lists and an image key. None of them is here, and
-  the key cannot be requested here.
-- **`card.py` refuses your card.** It accepts only the author's two cards. `build.py` writes a normal folder, and
-  [the usage guide](docs/usage.md#writing-the-card) explains the limit.
-- **Some text is in Spanish:** the messages of the scripts, two menu buttons and the game manager prototype.
+- **Bring your own data.** You need the files of your own console, title lists, fonts, button drawings and an image key. None of
+  them is here, and the key cannot be requested here. [The full list](docs/usage.md#data-folder) is in the usage guide.
+- **`card.py` will probably refuse your card.** It was written for the author's two cards and checks their exact size and
+  partition table. `build.py` writes a normal folder, and [the usage guide](docs/usage.md#writing-the-card) explains the limit.
+- **Some text is in Spanish:** the theme (buttons, help and keyboard), many messages of the scripts and the game
+  manager prototype.
 
 ## Start here
 
@@ -70,4 +71,5 @@ favourites has not been checked there yet.
 - **Unofficial.** This project has no relation with the maker of the console or with any game publisher. Names and trademarks
   belong to their owners and are used only to identify the games.
 - **No games here:** no ROMs, BIOS, factory art, firmware or keys, and no links to them. Use it only with content you have the right to use.
-- **Licence:** the code is [MIT](LICENSE.md).
+- **Licence:** the code is [MIT](LICENSE.md). It does not cover `prototipo/batocera.html`, a page removed from the repo but still in
+  its history: it imitated [es-theme-carbon](https://github.com/fabricecaruso/es-theme-carbon) by Fabrice Caruso (CC BY-NC-SA).

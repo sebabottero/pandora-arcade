@@ -6,7 +6,8 @@ How to run each script, and the rules they follow. Start with the [README](../RE
 
 ```sh
 export PANDORA_DATA=<data folder>
-python3 identify.py <GAME folder>                                # writes identified.json next to the script
+python3 identify.py <GAME folder>                                # reads meta/ and writes identified.json next to the script
+mv identified.json "$PANDORA_DATA"/                              # catalog.py reads it from the data folder
 python3 catalog.py <GAME folder> <review.md>                     # review marks: [x] visible, [?] visible and doubtful
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
@@ -24,6 +25,16 @@ The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `font
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
 `identify.py` always uses its own folder. `card.py` needs `PANDORA_DATA` and stops without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
+
+| What | Used by |
+|---|---|
+| `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
+| `meta/western_names.tsv` | `catalog.py` |
+| `key.bin`, the image key | `theme.py`, `preview.py` |
+| `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
+
+The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
+`repeats.py` and `classics.py` fit the author's review file. With an empty one, `catalog.py` stops because some listed games are hidden.
 
 ### Long names
 
@@ -67,8 +78,9 @@ the Japanese one is cut at a whole word.
 ## Writing the card
 
 > [!WARNING]
-> `card.py` accepts only the two cards of its author, or an exact copy of them: it checks the size, the partition table and, for the
-> original, the SHA-256 of the whole card. It refuses any other card. The values are constants at the top of the script.
+> `card.py` was written for the two cards of its author. For `test` it checks the exact size, the partition table and the package
+> that `--from` names. For `original` it also checks the SHA-256 of the whole card. Another card of the same size and table could pass
+> as `test`, so check which card is connected. The values are constants at the top of the script.
 > Changing them is at your own risk: keep a full image of your card first.
 
 macOS only. `PACKAGE` is an output folder of `build.py`. Put `PANDORA_DATA` after `sudo`, or `sudo` drops it.
