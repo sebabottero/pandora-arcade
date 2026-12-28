@@ -20,4 +20,5 @@ also listed in Otros. A favourite keeps `extra_info` 5 (Favoritos wins) and take
 - A sixth `game_type` for Deportes: not in the factory database.
 - The lists in the data folder: they are part of the product and hold no card content.
 
-How the console filters the buttons is inferred from the factory database, and matched what the console showed on 2026-12-28.
+How the console filters the buttons is inferred from the factory database. On 2026-12-28 the first game of each
+button was the expected one on the console; the rest of each list was not compared.

@@ -1,6 +1,6 @@
 # Changelog
 
-Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag (`v1.0.0`) on the commit that built the package.
+Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on a commit whose code builds that package.
 
 ## 1.0.0 · 2026-12-28
 
