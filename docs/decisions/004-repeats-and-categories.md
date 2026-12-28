@@ -24,6 +24,7 @@ are hand-picked lists (`classics.py`) by kind of game, on any machine, and Otros
 
 ## Notes
 - A list needs the review file of `catalog.py`: without it some kept rows are hidden and it stops.
-- Hiding the "(4P)" rows may lose 3-4 player play: to be confirmed on the console.
+- Hiding the "(4P)" rows may lose 3-4 player play. Checked on the console on 2026-12-28 with one game only: a third player joins
+  Captain Commando.
 - The search key holds 72 characters (`build.py`): a game with many repeats is not found by all their names.
 - Each button keeps the `game_type` and `extra_info` of 003: Beat 'em up takes the one of "Consola", Arcade of "Arcade 80s".

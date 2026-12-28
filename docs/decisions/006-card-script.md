@@ -42,5 +42,5 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
 - A rehearsal (`--image`) keeps its own saves: an image of the card has the same volume serial number.
 - Do not pull the original card while its files are saved (seconds). Back in the Mac with type 0x0C, macOS mounts it by itself
   and changes some bytes (seen on an image), so `write` stops for good. No file is lost.
-- Rehearsed on clones of the card image: original write, undo, test write, and forced cuts in every phase. Not run on a real
-  card yet. The tests use a fake disk.
+- Rehearsed on clones of the card image: original write, undo, test write, and forced cuts in every phase. Run
+  twice on the real test card on 2026-12-28 (write). The tests use a fake disk.
