@@ -1,9 +1,15 @@
 """Compose the console screens as the JSON describes them (simulation: badges/star position are approximate).
 
-Usage: preview.py GAME_DIR OUT_PREFIX QUERY [THEME_DIR]. Files in THEME_DIR win over the card's."""
+Usage: preview.py GAME_DIR OUT_PREFIX QUERY [THEME_DIR]. Files in THEME_DIR win over the card's.
+The three PNG files must be outside the original card copy and GAME_DIR."""
 import io,json,sqlite3,struct,subprocess,sys,os,zlib
 from PIL import Image,ImageDraw,ImageFont
+import build
 GAME,OUT,Q=sys.argv[1:4]; THEME=sys.argv[4] if len(sys.argv)>4 else None
+def checked(path):
+    """The real file behind path, if it may be written. check_out gets a name below it: it would list the file itself."""
+    return os.path.dirname(build.check_out(GAME,os.path.join(path,'_')))
+LIST,MENU,SEARCH=[checked(OUT+end) for end in('_lista.png','_menu.png','_buscar.png')]   # all three before writing any
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__)); D=GAME+'/dx.en.1280x720'; KEY=open(H+'/key.bin','rb').read()
 def find(rel):
     new=THEME and os.path.join(THEME,rel)
@@ -49,6 +55,6 @@ def screen(file,rows,out,tab=None,q=None,sel=0):
     S.convert('RGB').save(out)
 FIRST='order by g.extra_info=5 desc,g.id limit 10'   # the console puts the favourites first by itself
 B="select g.id,n.name,g.game_type,g.extra_info=5,g.game from tbl_game g join tbl_en n using(id) "
-screen('main_menu',db.execute(B+FIRST).fetchall(),OUT+'_lista.png')
-screen('main_class_menu',db.execute(B+FIRST).fetchall(),OUT+'_menu.png',tab=2)
-r=db.execute(B+"where n.idx like ? order by g.id",(f'%{Q}%',)).fetchall(); print(Q,len(r),[x[1] for x in r[:14]]); screen('main_class_menu',r,OUT+'_buscar.png',q=Q)
+screen('main_menu',db.execute(B+FIRST).fetchall(),LIST)
+screen('main_class_menu',db.execute(B+FIRST).fetchall(),MENU,tab=2)
+r=db.execute(B+"where n.idx like ? order by g.id",(f'%{Q}%',)).fetchall(); print(Q,len(r),[x[1] for x in r[:14]]); screen('main_class_menu',r,SEARCH,q=Q)

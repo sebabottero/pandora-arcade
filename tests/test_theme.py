@@ -19,9 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))   # theme.py imports build.py
 
 
-def run_preview(tmp):
+def run_preview(tmp, out=None, pil=None):
     """Run preview.py on two games, the last a favourite far down the list. Returns the PIL mock."""
-    theme = tmp / 'dx.en.1280x720'
+    game = tmp / 'GAME'
+    theme = game / 'dx.en.1280x720'
     (theme / 'aus').mkdir(parents=True)
     (tmp / 'key.bin').write_bytes(b'k' * 936)
     aus = b'\0' * 8 + struct.pack('<5I', 1, 1, 4, 4, 0) + zlib.compress(b'\0' * 4)
@@ -34,17 +35,18 @@ def run_preview(tmp):
                  fight_select_path='res/aus/icon.aus', fight_unselect_path='res/aus/icon.aus')
     for screen in ('main_menu', 'main_class_menu'):
         (theme / f'{screen}_screen_info.json').write_text(json.dumps({'widgets': [games]}))
-    db = sqlite3.connect(tmp / 'games4000.db')
+    db = sqlite3.connect(game / 'games4000.db')
     db.executescript("create table tbl_game(id integer, game_type integer, extra_info integer, game text);"
                      "create table tbl_en(id integer, name text, idx text);"
                      "insert into tbl_game values(30,1,5,'a'),(2,1,0,'b');"
                      "insert into tbl_en values(30,'Favourite','X'),(2,'Other','X');")
     db.commit()
     db.close()
-    pil = types.ModuleType('PIL')
+    pil = pil or types.ModuleType('PIL')
     pil.Image, pil.ImageDraw, pil.ImageFont = mock.MagicMock(), mock.MagicMock(), mock.MagicMock()
-    with mock.patch.dict(sys.modules, {'PIL': pil}), mock.patch.dict(os.environ, {'PANDORA_DATA': str(tmp)}), \
-            mock.patch.object(sys, 'argv', ['preview.py', str(tmp), str(tmp / 'out'), 'X']), mock.patch('builtins.print'):
+    env = {'PANDORA_DATA': str(tmp), 'HOME': str(tmp / 'home')}
+    with mock.patch.dict(sys.modules, {'PIL': pil}), mock.patch.dict(os.environ, env), \
+            mock.patch.object(sys, 'argv', ['preview.py', str(game), str(out or tmp / 'out'), 'X']), mock.patch('builtins.print'):
         runpy.run_path(str(ROOT / 'preview.py'))
     return pil
 
@@ -65,6 +67,56 @@ class Preview(unittest.TestCase):
     def test_aus_pixels_are_read_as_rgb(self):
         modes = {call.args[4] for call in self.pil.Image.frombuffer.call_args_list}
         self.assertEqual(modes, {'RGBA'})
+
+
+def written(pil):
+    """The paths preview.py asked PIL to write."""
+    return [call.args[0] for call in pil.Image.new.return_value.convert.return_value.save.call_args_list]
+
+
+class PreviewOutput(unittest.TestCase):
+    """OUT is a prefix: preview.py writes OUT_lista.png, OUT_menu.png and OUT_buscar.png."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name).resolve()
+        self.original = self.tmp / 'home' / 'Documents' / 'Pandora'
+        self.original.mkdir(parents=True)
+
+    def case(self, name):
+        """A new data folder whose fake HOME holds the fake original."""
+        tmp = self.tmp / name
+        tmp.mkdir()
+        (tmp / 'home').symlink_to(self.tmp / 'home')
+        return tmp
+
+    def test_an_output_inside_the_original_or_game_stops_before_writing(self):
+        (self.tmp / 'link').symlink_to(self.original)
+        (self.tmp / 'menu_menu.png').symlink_to(self.original / 'art.png')   # one of the three files, not the prefix
+        for name, out, message in (('direct', self.original / 'p', 'protegida.*Documents/Pandora'),
+                                   ('folder-link', self.tmp / 'link' / 'p', 'protegida.*Documents/Pandora'),
+                                   ('slash', f'{self.original}/', 'protegida.*Documents/Pandora'),
+                                   ('file-link', self.tmp / 'menu', 'protegida.*Documents/Pandora'),
+                                   ('game', self.tmp / 'game' / 'GAME' / 'p', 'protegida.*GAME')):
+            with self.subTest(name):
+                pil = types.ModuleType('PIL')
+                with self.assertRaisesRegex(ValueError, message):
+                    run_preview(self.case(name), out, pil)
+                self.assertEqual(written(pil), [])
+                self.assertEqual(list(self.original.iterdir()), [])
+
+    def test_a_used_prefix_works_again_and_writes_the_checked_paths(self):
+        folder = self.tmp / 'shots'
+        folder.mkdir()
+        (self.tmp / 'link').symlink_to(folder)
+        names = ('_lista.png', '_menu.png', '_buscar.png')
+        for case, out, start in (('plain', folder / 'p', 'p'), ('through-link', self.tmp / 'link' / 'p', 'p'),
+                                 ('slash', f'{folder}/', '')):   # "dir/" writes inside dir
+            with self.subTest(case):
+                for name in names:
+                    (folder / (start + name)).write_bytes(b'from the last run')
+                pil = run_preview(self.case(case), out)
+                self.assertEqual(written(pil), [str(folder / (start + name)) for name in names])
 
 
 class Theme(unittest.TestCase):
@@ -214,6 +266,12 @@ class Buttons(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, 'package.png'):
             run_theme(self.tmp, self.drawings[:-1])
         self.assertFalse((self.tmp / 'out').exists())
+
+    def test_the_output_is_written_to_the_path_that_was_checked(self):
+        # the checked path drops "missing/..": writing to the path as typed would create "missing"
+        run_theme(self.tmp, self.drawings, self.tmp / 'missing' / '..' / 'out')
+        self.assertTrue((self.tmp / 'out' / 'info.json').exists())
+        self.assertFalse((self.tmp / 'missing').exists())
 
     def test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing(self):
         original, used = self.tmp / 'home' / 'Documents' / 'Pandora', self.tmp / 'used'
