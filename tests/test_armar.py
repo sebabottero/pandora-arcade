@@ -1,4 +1,4 @@
-"""The script that fills the prototypes. Standard library only: it runs on a copy of prototipo/ in a temp folder."""
+"""The script that fills the game manager prototype. Standard library only: it runs on a copy of prototipo/ in a temp folder."""
 import importlib.util
 import json
 import shutil
@@ -19,14 +19,11 @@ class Armar(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         # the worst case: the data folder is the one that holds the templates, as when PANDORA_DATA is not set
         self.data = Path(temp.name)
-        shutil.copytree(PROTOTYPES, self.data / 'prototipo', ignore=shutil.ignore_patterns('__pycache__', 'frames'))
+        shutil.copytree(PROTOTYPES, self.data / 'prototipo', ignore=shutil.ignore_patterns('__pycache__'))
         spec = importlib.util.spec_from_file_location('armar_copy', self.data / 'prototipo' / 'armar.py')
         self.armar = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.armar)
         self.armar.DATA = self.data
-
-    def templates(self):
-        return {name: (self.data / 'prototipo' / name).read_bytes() for name in ('plantilla.html', 'batocera.html')}
 
     def manager_games(self, catalog):
         self.armar.manager(catalog)
@@ -34,10 +31,10 @@ class Armar(unittest.TestCase):
         return page, json.loads(page.split('const D=')[1].split(',C={')[0])
 
     def test_filling_never_overwrites_a_template(self):
-        before = self.templates()
-        for template in before:
-            self.armar.fill(template, [])
-        self.assertEqual(self.templates(), before)
+        template = self.data / 'prototipo' / 'plantilla.html'
+        before = template.read_bytes()
+        self.armar.manager([game('Any')])
+        self.assertEqual(template.read_bytes(), before)
 
     def test_only_games_the_language_rule_hid_are_flagged(self):
         _, games = self.manager_games([game('Hidden', keep=False, why='RPG en japonés o chino: hay que leer'),

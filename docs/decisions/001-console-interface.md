@@ -16,3 +16,8 @@ The owner chose it after comparing both prototypes. What the research showed abo
 ## Alternatives considered
 - Batocera: unproven on this board. Its repo has an H3 target, but none of its board folders matches the card's `orangepi-plus`, and no official image was confirmed.
 - A third-party H3 fork with releases (`Yumi-Lab/Batocera-SmartPiOne`): built for another board.
+
+## Notes
+- Update, 2026-12-27: the console does boot another system from the microSD. Batocera 44 for the Orange Pi One reached its menu,
+  after a 10-minute wait on its logo and one restart. The decision stays: the factory menu does the job. The simulation of
+  the Batocera screens was removed from the repo.
