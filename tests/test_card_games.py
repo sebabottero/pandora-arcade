@@ -1,0 +1,200 @@
+"""card.py write --build over several writes: games added and removed between them, undos, and cuts.
+
+On the fake disks of test_card.py, with the real pandora.py and build.py."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import unittest
+
+from test_added import FACTORY, GBA, NES
+from test_build import card as game_folder
+from test_card import INFO, FakeDisk, config, tree
+from test_card_update import GALAGA, TETRIS, Update
+
+import build
+import pandora
+
+
+class Games(Update):
+    """A card with the factory games of test_added.py, so pandora.py can add to them."""
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.game)
+        game_folder(self.game, FACTORY)
+        self.factory.update({'games4000.db': (self.game / 'games4000.db').read_bytes(),
+                             'config.bin': config(*[0] * len(FACTORY))})
+        self.set_catalog(FACTORY)
+
+    def cli(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = pandora.main([str(a) for a in args])
+        self.assertEqual(code, 0, out.getvalue())
+
+    def file(self, name, content):
+        (self.tmp / 'mine').mkdir(exist_ok=True)
+        path = self.tmp / 'mine' / name
+        path.write_bytes(content)
+        return path
+
+    def zip(self, name):
+        import zipfile
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w') as z:
+            z.writestr(zipfile.ZipInfo('p1.bin'), b'made up')
+        return self.file(name, out.getvalue())
+
+    def again(self):
+        self.assertEqual(self.update(), 0, self.out)
+
+    def test_a_game_marked_on_the_console_keeps_the_mark_after_its_emulator_changes(self):
+        path = self.zip('newset.zip')
+        self.cli('add', path)
+        disk = self.written()
+        self.play(disk, marked=['newset'], recents=['newset'])
+        self.cli('add', path, '--emu', '51')
+        for _ in range(2):      # the write that moves it, and the one after
+            self.again()
+            self.assertEqual((self.marked(disk), self.on_card(disk)[1]), ({'newset'}, ['newset']))
+        for folder in ('roms', 'roms_3h'):      # the old file stays unused, and is still the one that was written
+            self.assertEqual((disk['part'] / folder / 'newset.zip').read_bytes(), path.read_bytes())
+        self.assert_ready(disk)
+
+    def test_a_removed_game_marked_on_the_console_leaves_the_list_but_not_the_card(self):
+        path = self.file('Brew.nes', NES)
+        self.cli('add', path)
+        disk = self.written()
+        self.play(disk, marked=['Brew', 'contra'], recents=['Brew', 'contra'])
+        self.cli('remove', '100000')
+        for _ in range(2):
+            self.again()
+            self.assertNotIn('Brew', self.on_card(disk)[0])
+            self.assertEqual((self.marked(disk), self.on_card(disk)[1]), ({'contra'}, ['contra']))
+        self.assertEqual((disk['part'] / 'roms' / 'Brew.nes').read_bytes(), NES)
+        path.write_bytes(NES + b'a better dump')     # the same name again, over the file left on the card
+        self.cli('add', path)
+        self.again()
+        self.again()
+        self.assertEqual((disk['part'] / 'roms' / 'Brew.nes').read_bytes(), NES + b'a better dump')
+        self.assert_ready(disk)
+
+    def test_a_removed_game_added_again_in_other_letter_case_does_not_block_later_writes(self):
+        """The card is FAT32: Brew.nes and brew.nes are one file."""
+        self.cli('add', self.file('Brew.nes', NES))
+        disk = self.written()
+        self.cli('remove', '100000')
+        self.cli('add', self.file('brew.nes', NES + b'a better dump'))
+        self.again()
+        old, new = disk['part'] / 'roms' / 'Brew.nes', disk['part'] / 'roms' / 'brew.nes'
+        if not (old.exists() and old.samefile(new)):     # a disk that tells the case apart: make them one, as FAT does
+            os.replace(new, old)
+            os.link(old, new)
+        self.again()
+
+    def test_a_gba_game_and_its_cfg_stay_accepted_until_the_console_changes_the_cfg(self):
+        self.cli('add', self.file('Super.gba', GBA))
+        disk = self.written()
+        cfg = disk['part'] / 'romsmgba' / 'Super.cfg'
+        self.assertEqual(cfg.read_text(), build.GBA_CFG)
+        self.again()
+        self.cli('remove', '100000')
+        self.again()
+        self.again()        # the .gba and the .cfg left behind are as written
+        cfg.write_text('changed on the console')
+        self.refused_update(disk, 'romsmgba/Super.cfg')
+
+    def test_criterion_7_undo_after_a_removal_brings_the_game_back_with_its_file(self):
+        self.cli('add', self.file('Brew.nes', NES))
+        disk = self.written()
+        self.play(disk, marked=['Brew'])
+        before = tree(disk['part'])
+        self.cli('remove', '100000')
+        self.again()
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.again()
+        self.assertNotIn('Brew', self.on_card(disk)[0])
+
+
+class InARow(Update):
+    def test_criterion_7_each_undo_takes_back_only_the_write_before_it(self):
+        art = self.theme / 'dx.en.1280x720'
+        disk = self.written()
+        (art / 'second.aus').write_bytes(b'2')
+        self.save_changes(galaga=True)
+        self.again()
+        self.assertEqual(self.undo('original'), 0, self.out)
+        (art / 'second.aus').unlink()
+        (art / 'third.aus').write_bytes(b'3')
+        self.play(disk, settings={'mario': (7, 8)})
+        self.save_changes(galaga=True, tetris=True)
+        before = tree(disk['part'])
+        self.again()
+        self.assertEqual(self.saved_changes(), {})
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assertEqual(set(self.saved_changes()), {'2', '3'})
+        self.assertEqual(self.undo('original'), 0, self.out)        # only one step back
+        self.assertEqual(tree(disk['part']), before)
+        self.again()
+        self.assertEqual(self.marked(disk), {'contra', GALAGA, TETRIS})
+        self.assertEqual(self.on_card(disk)[0]['mario'][2:], (7, 8))
+        self.assert_ready(disk)
+
+    def again(self):
+        self.assertEqual(self.update(), 0, self.out)
+
+
+class AroundCuts(Update):
+    def test_an_opposite_value_saved_after_a_cut_waits_for_the_next_write(self):
+        disk = self.written()
+        self.save_changes(galaga=True)
+        self.cut_copy(disk)
+        self.save_changes(galaga=False)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertIn(GALAGA, self.marked(disk))
+        self.assertEqual(self.saved_changes(), {'2': {'game': GALAGA, 'fav': False}})
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertNotIn(GALAGA, self.marked(disk))
+
+    def test_criterion_7_a_cut_at_each_point_of_an_undo_still_ends_as_before_the_write(self):
+        def fresh():
+            shutil.rmtree(self.data / 'copias-tarjeta', ignore_errors=True)
+            self.changes.unlink(missing_ok=True)
+            (self.theme / 'dx.en.1280x720' / 'new.aus').unlink(missing_ok=True)
+            self.fault.arm(0)
+            FakeDisk.disks.clear()
+            disk = self.written()
+            before = tree(disk['part'])
+            self.save_changes(galaga=True)
+            (self.theme / 'dx.en.1280x720' / 'new.aus').write_bytes(b'added by this write')
+            (self.theme / INFO).write_text('{"theme": 2}')
+            self.assertEqual(self.update(), 0, self.out)
+            self.assertEqual(self.saved_changes(), {})
+            return disk, before
+
+        pending = {'2': {'game': GALAGA, 'fav': True}}
+        for mode, pulled in ((m, p) for m in ('fail', 'half', 'gone') for p in (False, True)):
+            for at in range(1, 200):
+                (self.theme / INFO).write_text('{"theme": 1}')
+                disk, before = fresh()
+                self.fault.arm(at, mode, pulled)
+                self.undo('original')
+                if not self.fault.fired:
+                    self.assertGreater(at, 10)
+                    break
+                with self.subTest(at=at, mode=mode, pulled=pulled):
+                    self.fault.arm(0)
+                    disk['mounted'] = None
+                    self.assertEqual(self.undo('original'), 0, self.out)
+                    self.assertEqual(tree(disk['part']), before, self.out)
+                    self.assertEqual(json.loads(self.changes.read_text()), pending)
+                    self.assert_ready(disk)
+            else:
+                self.fail('the sweep did not end')
+
+
+if __name__ == '__main__':
+    unittest.main()

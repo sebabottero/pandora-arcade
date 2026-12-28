@@ -165,15 +165,17 @@ def since_factory(written):
 
 
 def expected(written):
-    """What the finished writes and undos left on the card: path -> hash, or None for a file that must not be there."""
+    """What the finished writes and undos left on the card: path -> hash, or None for a file that must not be there.
+    The card ignores the letter case, so two spellings are one file and the last one wins."""
     want = {}
     for _, journal in written:
         if journal['state'] == 'undone':
-            want.update(journal['replaced'])
-            want.update(dict.fromkeys(journal['added']))
+            left = [*journal['replaced'].items(), *((rel, None) for rel in journal['added'])]
         else:
-            want.update(journal['package'])
-    return want
+            left = journal['package'].items()
+        for rel, wanted in left:
+            want[rel.casefold()] = rel, wanted
+    return dict(want.values())
 
 
 def differences(card, want):
