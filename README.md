@@ -17,7 +17,8 @@ the classics. It runs on the real console, with the factory firmware and without
 | **Pac-Man** | `P` | `PACMAN` or `PAC MAN` |
 | **Mega Man 3** | `R3`, as it was listed as "Rockman 3" | `MEGA MAN`, `MEGAMAN` or `ROCKMAN` |
 
-Any part of the name works, with or without spaces. About 1 in 20 names, the longest ones, only match one of the two ways.
+Any part of the name works, with or without spaces. About 1 in 20 names only match one of the two ways, as a search key holds 72
+characters. This works in the English and Spanish menus: the Chinese and Korean ones keep the factory search for almost every game.
 
 *Both screens are drawn by `preview.py` from the real game list. They are not photos, and the factory icons were replaced.*
 
@@ -32,7 +33,8 @@ Any part of the name works, with or without spaces. About 1 in 20 names, the lon
 | **Buttons** | Categories with hundreds of games | Hand-picked: arcade, shooters, fighting, beat 'em up, sports |
 | **Look** | Factory theme | Own theme, drawn by code |
 
-The hidden rows are 2,041 repeats, 178 hacked versions and 206 NES games that need reading Japanese or Chinese. They stay on the card.
+The hidden rows are 2,041 repeats, 178 hacked versions, 206 NES games that need reading Japanese or Chinese, and 2 rows without a
+game file. No game file is deleted from the card.
 
 ## How it works
 
@@ -91,6 +93,7 @@ favourites has not been checked there yet.
 - **Unofficial.** This project has no relation with the maker of the console or with any game publisher. Names and trademarks
   belong to their owners and are used only to identify the games.
 - **No games here:** no ROMs, BIOS, factory art, firmware or keys, and no links to them. Use it only with content you have the right to use.
+- **Icons:** the button drawings in the screens are [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT), recoloured.
 - **Licence:** the code is [MIT](LICENSE.md). It does not cover `prototipo/batocera.html`, a page removed from the repo but still in
   its history: it imitated [es-theme-carbon](https://github.com/fabricecaruso/es-theme-carbon) by Fabrice Caruso (CC BY-NC-SA),
   based on Carbon by Eric Hettervik and simple by Nils Bonenberger.
