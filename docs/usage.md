@@ -17,13 +17,13 @@ mv identified.json "$PANDORA_DATA"/                              # catalog.py re
 python3 catalog.py <GAME folder> <review.md>                     # review marks: [x] visible, [?] visible and doubtful
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
-python3 pandora.py find MARIO                                    # search, and save changes for build.py: see below
+python3 pandora.py find MARIO                                    # search, change and add games for build.py: see below
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder> [language]   # needs Pillow and ffmpeg
 python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
-It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder lacks the `info.json` of a language, if the catalog asks to copy a file to an absolute path or one with `..`, if `changes.json` is damaged or names a game that is missing, hidden or another one, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder lacks the `info.json` of a language, if the catalog asks to copy a file to an absolute path or one with `..`, if `changes.json` is damaged or names a game that is missing, hidden or another one, if an added game has a problem (see below), or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.
 
 ### Theme languages
@@ -46,6 +46,7 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
 | `changes.json`, written by `pandora.py` | `build.py`, `pandora.py` |
+| `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
 
 The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
@@ -83,6 +84,29 @@ python3 pandora.py cat 557 Naves               # Arcade, Naves, Peleas, "Beat 'e
 - **Deportes:** the console does not show a favourite in that button, only in Favoritos and Otros.
 
 The messages are in Spanish. The exit code is 1 when nothing was found or changed. See `decisions/008-saved-changes.md`.
+
+### Add and remove games
+
+```sh
+python3 pandora.py add game.nes --cat Peleas         # also .gba and arcade .zip; --title T, else the file name
+python3 pandora.py add set.zip --emu 51              # arcade only; the same .zip again changes the emulator
+python3 pandora.py remove 100000                     # an added game, by id or name
+```
+
+- **The next `build.py` puts it in the package.** `find` shows it, and `fav` and `cat` work on it.
+- **What is taken:** a `.nes` file with its header, a `.gba` file, or a `.zip`, which is listed and never extracted. A broken or
+  empty `.zip`, one with a console game inside, and the names `neogeo` and `pgm` are refused.
+- **Already there:** the file name of any row of the catalog, or the title of a visible game of the same system, is refused
+  and the game is named. So is one that was already added.
+- **Name on the card:** only letters and numbers; an arcade one in lower case, keeping `_`. A warning says when that changed the
+  name of a `.zip`, as the console may not load it.
+- **Arcade games are "a probar" (to try):** nobody has tried the emulator on the console. Without `--emu` it is the one of the
+  factory set with the most similar name, else the most used one.
+- **`build.py` stops** before writing if `added.json` is damaged, a copy is missing, the file or its `.cfg` is already in
+  `<GAME folder>`, or the game no longer fits the catalog. The message names the game and, when it helps, the `remove` command.
+- **`remove` does not delete from a card:** a file already copied there stays, unused.
+
+See `decisions/010-added-games.md`.
 
 ### Category buttons
 

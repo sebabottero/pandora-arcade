@@ -3,8 +3,9 @@
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
 this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has
 the games4000.db and config.bin read from the card: its marks replace the catalog's.
-The changes saved by pandora.py (changes.json, next to catalog.json) win over both."""
-import json,re,struct,sqlite3,shutil,os,sys
+The changes saved by pandora.py (changes.json, next to catalog.json) win over both. The games added with it (added.json and
+the files in added/) join the catalog."""
+import collections,json,re,struct,sqlite3,shutil,os,sys
 from pathlib import Path
 import classics
 H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
@@ -13,6 +14,10 @@ ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
 LANGS=('en','sp','cn','ko','tw')
 GBA_CFG='videoThreadEnable=1\ngame_buffer_width = "256"\ngame_buffer_height = "240"\naudio_sample=1\n'   # as DragonBallAdventureA.cfg
 key=lambda r:f"{r['game']}|{r['suffix']}|{r['emu']}"
+# added games: suffix -> system, emulator (None: several) and the letters of a file name
+SYSTEMS={'.nes':('NES',9,'[A-Za-z0-9]+'),'.gba':('GBA',10,'[A-Za-z0-9]+'),'.zip':('Arcade',None,'[a-z0-9_]+')}
+BIOS=('neogeo','pgm')   # an arcade game with one of these names would replace the BIOS
+FIRST_ID=100000         # ids of added games: the factory ones are far below
 def balanced(s): return re.sub(r'\s*\([^)]*$','',s).strip() or s
 def searchkey(label,alt=(),limit=72):
     """Full title, first glued and then spaced, so SUPERMARIO, MARIO and MARIO BROS all hit. Factory keys reach 73 bytes.
@@ -72,17 +77,19 @@ def read_favs(game):
     d=open(game+'/config.bin','rb').read()
     if len(d)!=16*len(rows): raise ValueError('config.bin no coincide con la base de juegos')
     return {f'{g}|{s}|{e}':list(struct.unpack_from('<4i',d,i*16)) for i,(g,s,e) in enumerate(rows)}
-def with_favs(games,folder):
-    """The games with the marks of the card, and no others."""
+def with_favs(games,folder,gone=()):
+    """The games with the marks of the card, and no others. gone: "game|suffix" of the added games removed."""
     marked={k for k,cfg in read_favs(folder).items() if cfg[1]}
-    lost=marked-set(map(key,games))
+    added={f"{r['game']}|{r['suffix']}":key(r) for r in games if 'base' in r}
+    marked={added.get(k.rsplit('|',1)[0],k) for k in marked}    # an added game: with whatever emulator it had then
+    lost={k for k in marked-set(map(key,games)) if k.rsplit('|',1)[0] not in gone}
     if lost: raise ValueError(f'favoritos de la tarjeta que no están en la lista: {sorted(lost)}')
     return [dict(r,fav=key(r) in marked) for r in games]
 def plain_names(games,catalog):
     """An added game (copy) gets a file name without spaces: the console starts games with a text command."""
     done=[]; used={(r['game'].lower(),r['suffix'].lower()) for r in catalog if not r.get('copy')}   # the card ignores the letter case
     for r in games:
-        if r.get('copy'):
+        if r.get('copy') and 'base' not in r:     # one added with pandora.py already has its final name
             s,d=r['copy']; name=re.sub('[^A-Za-z0-9]','',r['game'])
             if (name.lower(),r['suffix'].lower()) in used: raise ValueError(f'dos juegos con el mismo archivo: {name}')
             used.add((name.lower(),r['suffix'].lower()))
@@ -92,22 +99,83 @@ def plain_names(games,catalog):
 def buttons():
     """Button name -> (game_type, extra_info)."""
     return {**{name:(cat,extra) for name,(cat,extra,_) in classics.LISTS.items()},'Otros':(classics.OTHERS,0)}
-def read_changes(path):
-    """{catalog id as text: {'game': its name in the catalog, 'fav': bool, 'cat': button name}}, with fav, cat or both.
-    No file is no changes; anything else that is not exactly that stops, as a guess would lose or invent a change."""
+def read_json(path,check,empty):
+    """A file that pandora.py saves. No file is empty; anything that check() does not accept stops."""
     def once(pairs):
         if len(dict(pairs))!=len(pairs): raise ValueError('una clave está repetida')
         return dict(pairs)
     try:
-        with open(path,encoding='utf8') as f: changes=json.load(f,object_pairs_hook=once)
+        with open(path,encoding='utf8') as f: data=json.load(f,object_pairs_hook=once)
+        check(data)
+    except FileNotFoundError: return empty
+    except ValueError as e: raise ValueError(f'{path} está dañado: {e}') from e
+    return data
+def read_changes(path):
+    """{catalog id as text: {'game': its name in the catalog, 'fav': bool, 'cat': button name}}, with fav, cat or both.
+    No file is no changes; anything else that is not exactly that stops, as a guess would lose or invent a change."""
+    def check(changes):
         if type(changes) is not dict: raise ValueError('no es un objeto')
         for i,c in changes.items():
             if not(re.fullmatch('0|[1-9][0-9]*',i) and type(c) is dict and type(c.get('game')) is str and {'game'}<set(c)<={'game','fav','cat'}
                     and type(c.get('fav',True)) is bool and ('cat' not in c or type(c['cat']) is str and c['cat'] in buttons())):
                 raise ValueError(f'el cambio {i!r} no es válido: {c!r}')
-    except FileNotFoundError: return {}
-    except ValueError as e: raise ValueError(f'{path} está dañado: {e}') from e
-    return changes
+    return read_json(path,check,{})
+def read_added(path):
+    """{'next': the next id, 'games': [{id, game, suffix, emu, title, cat, base: [id, game] of its factory model}],
+    'gone': ["game|suffix" removed]}. The paths on disk are made from these fields, so each one is checked."""
+    def valid(g,next_id):
+        if not(type(g) is dict and set(g)=={'id','game','suffix','emu','title','cat','base'}): return False
+        if not(all(type(g[k]) is str for k in('game','suffix','title','cat')) and type(g['id']) is int and type(g['emu']) is int): return False
+        if g['suffix'] not in SYSTEMS: return False
+        _,emu,letters=SYSTEMS[g['suffix']]; base=g['base']
+        return (FIRST_ID<=g['id']<next_id and re.fullmatch(letters,g['game']) is not None and g['game'].lower() not in BIOS
+                and emu in(None,g['emu']) and g['title'].isprintable() and balanced(g['title']).strip()!='' and g['cat'] in buttons()
+                and type(base) is list and len(base)==2 and type(base[0]) is int and type(base[1]) is str)
+    def check(a):
+        if not(type(a) is dict and set(a)=={'next','games','gone'} and type(a['next']) is int and a['next']>=FIRST_ID
+               and type(a['games']) is list and type(a['gone']) is list): raise ValueError('no tiene la forma esperada')
+        for k in a['gone']:
+            if not(type(k) is str and re.fullmatch(r'[A-Za-z0-9_]+\|\.(nes|gba|zip)',k)): raise ValueError(f'un juego sacado no es válido: {k!r}')
+        for g in a['games']:
+            if not valid(g,a['next']): raise ValueError(f'el juego no es válido: {g!r}')
+        for same in([g['id'] for g in a['games']],[(g['game'].lower(),g['suffix']) for g in a['games']]):
+            if len(set(same))!=len(same): raise ValueError('un juego está repetido')
+    return read_json(path,check,dict(next=FIRST_ID,games=[],gone=[]))
+def factory(catalog,system,emu):
+    """The factory games with a file that run on this emulator: the visible ones first, then by id."""
+    return sorted((r for r in catalog if r['platform']==system and r['emu']==emu and r.get('files') and not r.get('copy')),
+                  key=lambda r:(not r['keep'],r['id']))
+def added_row(g):
+    """An added game as a catalog row, from added.json alone."""
+    cat,extra=buttons()[g['cat']]
+    return dict(id=g['id'],game=g['game'],suffix=g['suffix'],emu=g['emu'],platform=SYSTEMS[g['suffix']][0],label=g['title'],
+                button=g['cat'],cat=cat,extra=extra,fav=False,keep=True,**{'try':g['suffix']=='.zip'})     # no arcade game was tried
+def with_added(catalog,added,copies):
+    """The catalog and the added games. copies: the folder with their files. One that does not fit the catalog stops."""
+    used={(name.lower(),r['suffix'].lower()) for r in catalog for name in(r['game'],re.sub('[^A-Za-z0-9]','',r['game']))}
+    rows=[]
+    for g in added['games']:
+        where=f"added.json: el juego {g['id']} {g['game']!r}"; way_out=f"; para sacarlo: pandora.py remove {g['id']}"
+        if (g['game'].lower(),g['suffix']) in used: raise ValueError(f'{where} usa el archivo de un juego del catálogo{way_out}')
+        models=factory(catalog,SYSTEMS[g['suffix']][0],g['emu'])
+        model=next((r for r in models if [r['id'],r['game']]==g['base']),None)
+        if not model: raise ValueError(f'{where} tiene un modelo que no está en el catálogo{way_out}')
+        folder=collections.Counter(os.path.dirname(f) for r in models for f in r['files']).most_common(1)[0][0]
+        name=g['game']+g['suffix']
+        rows.append(dict(added_row(g),cfg=model['cfg'],base=g['base'],added=True,copy=[os.path.abspath(f'{copies}/{name}'),f'{folder}/{name}']))
+    return catalog+rows
+def check_added(game,games):
+    """Each added game has its copy, and neither its file nor its settings are already in the GAME folder."""
+    for r in games:
+        if 'base' not in r: continue
+        source,d=r['copy']
+        if not os.path.isfile(source): raise ValueError(f"falta la copia del juego agregado {r['game']!r}: {source}")
+        folder,name=os.path.split(f'{game}/{d}'); names={name.lower(),os.path.splitext(name)[0].lower()+'.cfg'}
+        there=[f for f in os.listdir(folder) if f.lower() in names] if os.path.isdir(folder) else []      # the card ignores the case
+        if there: raise ValueError(f"el juego agregado {r['id']} pisaría {folder}/{there[0]}; para sacarlo: pandora.py remove {r['id']}")
+def with_buttons(games):
+    """An added game has the button chosen when it was added; classics.apply gave it Otros."""
+    return with_changes(games,{str(r['id']):{'cat':r['button']} for r in games if 'button' in r})
 def stale(catalog,changes):
     """What is wrong with each saved change whose game is not in the catalog, is hidden or is now another one."""
     rows={str(r['id']):r for r in catalog}; bad=[]
@@ -133,7 +201,7 @@ def write_db(src,dst,games,font):
     for l in LANGS: c.execute(f'delete from tbl_{l}')
     western=shown([balanced(r['label']) for r in games],font)
     for i,r in enumerate(games,1):
-        g=dict(old[r['id']])
+        g=dict(old[r.get('base',[r['id']])[0]])      # an added game: the fields of its factory model
         g.update(id=i,game=r['game'],suffix=r['suffix'],emu_type=r['emu'],game_type=r['cat'],extra_info=FAV if r['fav'] else r['extra'] if r['extra'] in(3,4) else NONE)
         c.execute(f"insert into tbl_game({','.join(cols)}) values({','.join('?'*len(cols))})",[g[k] for k in cols])
         for l in LANGS:
@@ -161,23 +229,27 @@ def check_ids(game,games):
     db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
     names=dict(db.execute('select id,game from tbl_game')); db.close()
     for r in games:
-        if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
-def build(game,out,catalog,theme,favs=None,changes=None):
+        i,name=r.get('base',(r['id'],r['game']))
+        if names.get(i)!=name: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {i} {name!r}")
+def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None):
     """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over each dx.<language>.1280x720.
-    favs: folder with the DB and config.bin read from the card. changes: from read_changes()."""
+    favs: folder with the DB and config.bin read from the card. changes: from read_changes().
+    added: from read_added(). copies: the folder with the files of the added games."""
     out=check_out(game,out)
     folders=[f'dx.{l}.1280x720' for l in LANGS]
     for folder in folders:
         if not os.path.isfile(f'{theme}/{folder}/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}/{folder}')
+    if added: catalog=with_added(catalog,added,copies)
     games=order(classics.apply(catalog)); check_ids(game,games)
     for r in games:     # the name comes from the card's DB: a "../" in it must not write elsewhere
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
         if os.path.isabs(d) or '..' in d.split('/'): raise ValueError(f'destino de copia fuera de la salida: {d}')
     if bad:=stale(catalog,changes or {}): raise ValueError('\n'.join(bad))
+    check_added(game,games)
     games=plain_names(games,catalog)
-    if favs is not None: games=with_favs(games,favs)
-    games=with_changes(games,changes or {})   # last: classics.apply sets every category and with_favs every mark
+    if favs is not None: games=with_favs(games,favs,added['gone'] if added else ())
+    games=with_changes(with_buttons(games),changes or {})   # last: classics.apply sets every category and with_favs every mark
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
@@ -194,4 +266,5 @@ def build(game,out,catalog,theme,favs=None,changes=None):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')
     return dict(games=len(games),favs=sum(r['fav'] for r in games),copied=copied)
-if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5],changes=read_changes(H+'/changes.json')))
+if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5],
+                                    changes=read_changes(H+'/changes.json'),added=read_added(H+'/added.json'),copies=H+'/added'))

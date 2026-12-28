@@ -2,6 +2,11 @@
 
 Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on a commit whose code builds that package.
 
+## Unreleased
+
+- **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
+  it in the package. Arcade ones are marked to try. Not tried on the console yet.
+
 ## 1.1.0 · 2026-12-28
 
 Not yet checked on a console. The game database is the same as in 1.0.0; only the theme folders change.

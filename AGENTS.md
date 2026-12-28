@@ -9,12 +9,13 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 ## Layout
 - `identify.py` → `catalog.py` → `build.py`: match titles, clean the catalog, write the card files. Run in that order.
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
-- `pandora.py`: searches the games and saves favourites and categories in `changes.json`, which `build.py` applies last.
+- `pandora.py`: searches the games, saves favourites and categories in `changes.json`, which `build.py` applies last, and adds or removes games.
+- `added.py`: what `add` and `remove` do; the games are in `added.json` and `added/`, which `build.py` puts in the package.
 - `card.py`: copies a `build.py` output to the microSD and undoes it (macOS, run by the owner with sudo).
 - `prototipo/plantilla.html`: game manager prototype. It saves nothing.
 - `README.md` is for visitors; how to run each script is in `docs/usage.md`.
 - `tests/`: repo rules and script tests.
-- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set, and `card.py` requires it. That data is not in git.
+- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set, and `card.py` and `pandora.py` require it. That data is not in git.
 
 ## Rules
 Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
