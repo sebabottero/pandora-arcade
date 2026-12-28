@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi consola</title>
+<style nonce="NONCE">
+:root{color-scheme:dark;--bg:#0f1220;--panel:#181d31;--line:#2b3352;--text:#f1f3fb;--mute:#aab3d1;--yellow:#ffd23f}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scrollbar-color:var(--line) var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.35 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:12px max(16px,calc(50% - 480px))}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+input{width:100%;min-height:56px;padding:0 16px;font:inherit;font-size:21px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;caret-color:var(--yellow)}
+input::placeholder{color:var(--mute)}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+button{min-height:44px;padding:0 11px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:active{filter:brightness(1.4)}
+button[aria-pressed=true]{background:var(--yellow);border-color:var(--yellow);color:#1a1500;font-weight:700}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+::selection{background:var(--yellow);color:#1a1500}
+small{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+button[aria-pressed=true] small{color:inherit}
+#stopped{margin:0 0 10px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px}
+main{max-width:992px;margin:0 auto;padding:0 16px 48px}
+#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:16px;margin:12px 0 4px;color:var(--mute)}
+#count{margin:0}
+#legend,#notice{font-size:14px}
+#notice{margin:12px 0 4px;color:var(--mute)}
+ol{list-style:none;margin:0;padding:0;counter-reset:row}
+li{display:grid;grid-template-columns:4ch 1fr 24px;gap:12px;align-items:center;min-height:44px;padding:4px 0;border-bottom:1px solid var(--line);counter-increment:row}
+li::before{content:counter(row);text-align:right;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+ol.pages li:nth-child(10n+11){border-top:2px solid var(--mute)}
+li span{min-width:0;overflow-wrap:anywhere}
+li b{color:var(--yellow);font-weight:400;font-size:20px}
+#empty{padding:32px 0;text-align:center}
+#empty p{margin:0 0 16px;font-size:21px}
+footer{margin-top:24px;color:var(--mute);font-size:14px}
+@media (max-width:480px){button{padding:0 10px}}
+</style>
+<header>
+<h1>Mi consola</h1>
+<p id="stopped" role="alert" hidden><strong>La página se detuvo.</strong> Volvé a correr page.py y usá la pestaña nueva.</p>
+<input id="q" type="search" autocomplete="off" autofocus aria-label="Buscar juego" placeholder="Buscar: mario, metal slug, kof…">
+<nav id="tabs" aria-label="Categorías"></nav>
+</header>
+<main>
+<div id="summary"><p id="count" aria-live="polite">Cargando juegos…</p><span id="legend" hidden>La línea gruesa marca cada 10 juegos (una página de la consola).</span></div>
+<p id="notice" hidden></p>
+<ol id="list"></ol>
+<div id="empty" hidden><p id="why"></p><button id="clear" type="button">Borrar la búsqueda</button></div>
+<footer>No incluye Recientes, ni los favoritos que cambies después en la consola.</footer>
+</main>
+<script nonce="NONCE">
+const $=id=>document.getElementById(id),num=x=>x.toLocaleString('es-AR');
+/* as added.glued: capitals and digits only */
+const glued=s=>s.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+let games=[],tabs=[],rows=[],notice='',tab=0;
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function row(game){
+ const li=el('li',''),star=el('b',game.fav?'★':'');
+ if(game.fav){star.title='Favorito';star.setAttribute('role','img');star.setAttribute('aria-label','Favorito')}
+ li.append(el('span',game.name),star);return li;
+}
+function draw(){
+ if(!tabs.length)return;
+ const typed=$('q').value,q=glued(typed);
+ const at=typed?games.flatMap((g,i)=>q&&g.keys.some(k=>k.includes(q))?[i]:[]):tabs[tab][1];
+ [...$('tabs').children].forEach((b,i)=>b.ariaPressed=!typed&&i==tab);
+ $('count').textContent=`${num(at.length)} ${at.length==1?'juego':'juegos'} ${typed?'en toda la consola':tab?'en '+tabs[tab][0]:'en la consola'}`;
+ $('list').replaceChildren(...at.map(i=>rows[i]));
+ /* console pages only on its own lists: its main list repeats the favourites on top, and a search has no pages */
+ const paged=!typed&&tab>0;
+ $('list').classList.toggle('pages',paged);$('legend').hidden=!paged||!at.length;
+ $('empty').hidden=!!at.length;
+ $('why').textContent=typed?q?`Ningún juego tiene «${typed}» en el nombre. Probá con menos letras.`:'Escribí letras o números.':`Todavía no hay juegos en ${tabs[tab][0]}.`;
+ $('clear').hidden=!typed;
+ scrollTo(0,0);
+}
+function clearSearch(){$('q').value='';draw();$('q').focus()}
+$('q').oninput=draw;
+$('q').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();clearSearch()}};
+$('clear').onclick=clearSearch;
+/* the header wraps on a narrow screen: what is scrolled to must stay below it */
+new ResizeObserver(()=>document.documentElement.style.scrollPaddingTop=document.querySelector('header').offsetHeight+'px').observe(document.querySelector('header'));
+setInterval(()=>fetch('ping').then(r=>$('stopped').hidden=r.ok,()=>$('stopped').hidden=false),3000);
+fetch('data').then(async r=>{
+ if(!r.ok)throw new Error(await r.text());
+ ({games,tabs,notice}=await r.json());
+ rows=games.map(row);
+ $('notice').textContent=notice;$('notice').hidden=!notice;
+ tabs.forEach(([name,at],i)=>{const b=el('button',name+' ');b.type='button';b.append(el('small',num(at.length)));
+  b.onclick=()=>{tab=i;$('q').value='';draw()};$('tabs').append(b)});
+ draw();
+}).catch(e=>$('count').textContent='No pude leer los juegos: '+e.message);
+</script>
+</html>
