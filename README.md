@@ -11,6 +11,7 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 | `theme.py` | Builds the menu theme from the factory art |
 | `build.py` | Writes the database, favourites and theme to a new or empty output folder |
 | `preview.py` | Draws simulated console screens |
+| `card.py` | Copies the output of `build.py` to the console's microSD, and takes it back (macOS) |
 | `prototipo/plantilla.html` | Game manager prototype |
 | `prototipo/batocera.html` | Simulation of the Batocera alternative, with the same games |
 | `prototipo/armar.py` | Fills both prototypes with the catalog |
@@ -26,7 +27,7 @@ Tests: `python3 -m unittest discover -s tests` (standard library only).
 
 The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
 `catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
-`identify.py` always uses its own folder.
+`identify.py` always uses its own folder. `card.py` needs `PANDORA_DATA` and stops without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
 ### Long names
@@ -75,3 +76,24 @@ python3 prototipo/armar.py [<GAME folder> <es-theme-carbon folder>]     # the Ba
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
 It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.
+
+## Writing the card
+
+macOS only. `PACKAGE` is an output folder of `build.py`. Put `PANDORA_DATA` after `sudo`, or `sudo` drops it.
+
+```sh
+# 64 GB test card: --from is the package it holds now
+sudo PANDORA_DATA=<data folder> python3 card.py write --card test <PACKAGE> --from <package on the card>
+# original card: it must still be equal to pandora-sd.img, and the whole card is read first
+sudo PANDORA_DATA=<data folder> python3 card.py write --card original <PACKAGE>
+# put back what was there before the last write: the line of the card that was written
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card test
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card original
+```
+
+- What the package replaces is saved first, in `<data folder>/copias-tarjeta/`. Do not delete it while you may want to undo.
+- After a cut (card pulled, Ctrl-C, power), run the same command again to finish, or `undo` to go back.
+- The messages are in Spanish. `PARADO` says what was not done and `LISTO` that the card can go to the console.
+- To rehearse, attach a disk image of the card's size and add `--image diskN`, without `sudo`.
+
+The original card can be written only while it equals its image, so once. See `docs/decisions/006-card-script.md`.

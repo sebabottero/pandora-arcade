@@ -9,15 +9,17 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 ## Layout
 - `identify.py` → `catalog.py` → `build.py`: match titles, clean the catalog, write the card files. Run in that order.
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
+- `card.py`: copies a `build.py` output to the microSD and undoes it (macOS, run by the owner with sudo).
 - `prototipo/plantilla.html`: game manager prototype. It saves nothing.
 - `tests/`: repo rules and script tests.
-- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set. That data is not in git.
+- The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set, and `card.py` requires it. That data is not in git.
 
 ## Rules
 Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
 - E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit. Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`.
 - E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
 - E: `build.py` and `theme.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` in `tests/test_theme.py`.
+- E: `card.py` writes only to the card asked for (size and partition table; the original must equal its image), saves what it replaces before writing, and leaves partition 3 as type 0x83. Why: the card may hold the only copy of what was on it, and the console does not start from a wrong table. Test: `tests/test_card.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
 - Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `preview.py` and `backup()` do not block it. (until 2027-01-31)
 
@@ -26,7 +28,7 @@ Every rule in this section is either `E:` (a test fails CI when it breaks) or en
 |---|---|---|
 | Low | Docs, prototype text, a test-only change | Independent reviewer report (a short one is fine) |
 | Medium | Hide rules, categories, theme, search keys | Reviewer report checked against the criteria, every criterion has a test |
-| High | Anything that writes to a card: `build.py`, backup, import | Reviewer report + the human reads the diff |
+| High | Anything that writes to a card: `card.py`, `build.py`, backup, import | Reviewer report + the human reads the diff |
 
 Product decisions go in `docs/decisions/NNN-<topic>.md` (copy `000-template.md`).
 
