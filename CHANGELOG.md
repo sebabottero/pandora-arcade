@@ -5,7 +5,7 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 ## Unreleased
 
 - **Licence:** the code is now MIT.
-- **Docs:** a README for visitors; the details moved to `docs/usage.md`.
+- **Docs:** a README for visitors, with two screens; the details moved to `docs/usage.md`.
 - **Removed:** the simulation of the Batocera screens.
 
 ## 1.0.0 · 2026-12-28

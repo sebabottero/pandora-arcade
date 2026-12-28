@@ -1,18 +1,38 @@
 # pandora-arcade
 
-**The factory menu lists The King of Fighters '98 in 23 rows, hacked versions included. This leaves one.**
+**Type MARIO and find Mario. On this arcade console, that did not work.**
 
-Some arcade consoles come with thousands of games and a menu that buries the good ones. These Python scripts turn the
-5,451 rows of a Pandora Games 21S (AUSTAR-L01) into 3,024 games you can find. It runs on the real console, with the factory
-firmware and without deleting a single ROM: a hidden game stays on the card.
+The factory search only knows initials: Super Mario Bros. 3 is "SMB3" and Pac-Man is "P". No game matches the word MARIO.
+
+These Python scripts give the Pandora Games 21S (AUSTAR-L01) a search by name, one row per game and a menu that starts with
+the classics. It runs on the real console, with the factory firmware and without deleting a single ROM.
+
+![The new menu: classics first in the list, and nine buttons such as Favoritos, Deportes, Arcade and Naves](docs/img/menu.png)
+
+## Search by name
+
+![The search screen with MARIO typed and five results, from Super Mario Bros. 3 to Saber Marionette J](docs/img/search.png)
+
+| You want | Factory search | With pandora-arcade |
+|---|---|---|
+| **Super Mario Bros. 3** | `SMB3` | `MARIO`, `SUPER MARIO` or `BROS` |
+| **Pac-Man** | `P` | `PACMAN` or `PAC MAN` |
+| **Mega Man 3** | `R3`, as it was listed as "Rockman 3" | `MEGA MAN`, `MEGAMAN` or `ROCKMAN` |
+
+Any part of the name works, with or without spaces. About 1 in 20 names, the longest ones, only match one of the two ways.
+
+*Both screens are drawn by `preview.py` from the real game list. They are not photos, and the factory icons were replaced.*
+
+## What else changes
 
 | | From the factory | With pandora-arcade |
 |---|---|---|
-| **Game list** | 5,451 rows | 3,024 games. Hidden: 2,041 repeats, 178 hacked versions and 206 NES games that need reading Japanese or Chinese |
+| **Game list** | 5,451 rows. The King of Fighters '98 takes 23, hacked versions included | 3,024 games, and that one takes a single row |
 | **Order** | The vendor's | Best known classics first |
-| **Names** | "Rockman 3" | "Mega Man 3", and searching either name finds it |
 | **Buttons** | Categories with hundreds of games | Hand-picked: arcade, shooters, fighting, beat 'em up, sports |
 | **Look** | Factory theme | Own theme, drawn by code |
+
+The hidden rows are 2,041 repeats, 178 hacked versions and 206 NES games that need reading Japanese or Chinese. They stay on the card.
 
 ## How it works
 
@@ -46,7 +66,7 @@ flowchart LR
 ```sh
 git clone https://github.com/sebabottero/pandora-arcade.git
 cd pandora-arcade
-python3 -m unittest discover -s tests   # Python 3.11 or later, nothing to install
+python3 -m unittest discover -s tests   # macOS or Linux, Python 3.11 or later
 ```
 
 Then read [docs/usage.md](docs/usage.md) to run it on your files. `theme.py`, `build.py` and `preview.py` need Pillow, and

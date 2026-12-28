@@ -6,7 +6,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWED = {'.py', '.md', '.html', '.yml'}
 ALLOWED_NAMES = {'.gitignore'}
+IMAGES = {'docs/img/menu.png', 'docs/img/search.png'}  # drawn for the README, without game or factory art
 MAX_BYTES = 60_000  # a page or script this big has catalog data or images inside
+
+
+def allowed(path):
+    return Path(path).suffix.lower() in ALLOWED or Path(path).name in ALLOWED_NAMES or path in IMAGES
 
 
 def git(*args, stdin=None):
@@ -44,7 +49,7 @@ class Guardrails(unittest.TestCase):
             _, kind, size = row.split()
             if kind != 'blob':
                 continue
-            if Path(path).suffix.lower() not in ALLOWED and Path(path).name not in ALLOWED_NAMES:
+            if not allowed(path):
                 bad.add(path)
             elif int(size) > MAX_BYTES:
                 bad.add(f'{path} ({size} bytes)')
@@ -52,6 +57,12 @@ class Guardrails(unittest.TestCase):
                          'key.bin are not ours to publish.\nKeep them in the data folder. Deleting the file in a new '
                          'commit is not enough: remove it from the commit that added it, before pushing.\nIf it was '
                          'already pushed, tell the owner.')
+
+    def test_only_the_two_readme_screens_may_be_images(self):
+        for path in ('docs/img/menu.png', 'docs/img/search.png'):
+            self.assertTrue(allowed(path), path)
+        for path in ('docs/img/list.png', 'docs/menu.png', 'menu.png', 'docs/img/menu.jpg', 'docs/img/x/menu.png', 'icon.aus', 'key.bin'):
+            self.assertFalse(allowed(path), path)
 
     def test_sources_compile(self):
         sources = [path for path in staged() if path.lower().endswith('.py')]

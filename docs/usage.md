@@ -2,6 +2,9 @@
 
 How to run each script, and the rules they follow. Start with the [README](../README.md).
 
+`<GAME folder>` is a copy, on the computer, of the files at the root of partition 3 of the console's microSD: `games4000.db`,
+`config.bin`, the theme, the videos and the ROM folders.
+
 ## Run the scripts
 
 ```sh
@@ -15,7 +18,7 @@ python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs 
 python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
-`build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
+`build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
 It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.
 
