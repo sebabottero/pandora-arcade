@@ -3,7 +3,7 @@
 Usage: pandora.py find NAME [--favs FOLDER] | fav GAME | unfav GAME | cat GAME CATEGORY
 GAME is a catalog id, which is exact, or a part of the name of one game: with more matches nothing changes. The changes go to
 changes.json in PANDORA_DATA, apart from catalog.json, which catalog.py writes again. It never writes to a card."""
-import argparse,json,os,re,sqlite3,sys
+import argparse,contextlib,fcntl,json,os,re,sqlite3,sys
 from pathlib import Path
 import build,classics
 
@@ -46,15 +46,22 @@ def one(text,games):
 def save(path,changes):
     new=path.with_name(path.name+'.new')
     new.write_text(json.dumps(changes,ensure_ascii=False,indent=1)+'\n',encoding='utf8'); os.replace(new,path)
-def run(args):
+@contextlib.contextmanager
+def locked(folder):
+    """One command at a time, from reading the saved files to saving them."""
+    handle=os.open(folder,os.O_RDONLY)
+    try: fcntl.flock(handle,fcntl.LOCK_EX); yield
+    finally: os.close(handle)
+def warn(catalog,changes):
+    for problem in build.stale(catalog,changes): print(f'Aviso: {problem}',file=sys.stderr)
+def run(args,folder):
     """The exit code: 1 when nothing was found or changed."""
-    folder=data_folder(); path=folder/'changes.json'
+    path=folder/'changes.json'
     catalog=json.loads((folder/'catalog.json').read_text(encoding='utf8')); changes=build.read_changes(path)
-    bad=build.stale(catalog,changes)
     names={str(r['id']):r['game'] for r in catalog}   # what is saved: visible() gives an added game its name on the card
     fits={i:c for i,c in changes.items() if names.get(i)==c['game']}
     if args.command=='find':
-        for problem in bad: print(f'Aviso: {problem}',file=sys.stderr)
+        warn(catalog,changes)
         found=matches(args.name,visible(catalog,fits,args.favs)); show(found)
         if not found: print(f'Ningún juego visible coincide con {args.name!r}.')
         if any(r['fav'] and button(r)=='Deportes' for r in found): print(NOTE)
@@ -66,9 +73,11 @@ def run(args):
         change=dict(cat=category)
     else: change=dict(fav=args.command=='fav')
     r=one(args.game,visible(catalog,fits))
+    if r:
+        i=str(r['id'])
+        changes[i]={**fits.get(i,{}),'game':names[i],**change}; save(path,changes)
+    warn(catalog,changes)       # after the change: an entry that it replaced is not one to delete
     if not r: return 1
-    i=str(r['id'])
-    changes[i]={**fits.get(i,{}),'game':names[i],**change}; save(path,changes)
     r,=build.with_changes([r],{i:changes[i]})
     print('Guardado para el próximo build.py:'); show([r])
     if button(r)=='Deportes' and args.command!='unfav': print(NOTE)
@@ -81,6 +90,9 @@ def main(argv=None):
     for name,text in(('fav','mark a favourite'),('unfav','remove the mark'),('cat','move a game to another button')):
         commands.add_parser(name,help=text).add_argument('game')
     commands.choices['cat'].add_argument('category')
-    try: return run(parser.parse_args(argv))
+    args=parser.parse_args(argv)
+    try:
+        folder=data_folder()
+        with locked(folder): return run(args,folder)
     except(ValueError,OSError,sqlite3.Error) as e: print(f'Error, no cambié nada: {e}',file=sys.stderr); return 1
 if __name__=='__main__': sys.exit(main())

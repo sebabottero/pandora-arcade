@@ -7,6 +7,7 @@ import runpy
 import shutil
 import sqlite3
 import struct
+import subprocess
 import sys
 from unittest import mock
 
@@ -126,6 +127,17 @@ class Find(Cli):
         self.assertEqual(self.rows(text)[1], 'Arcade Arcade - Contra')
         self.assertIn("ahora es 'contra'", text)
 
+    def test_every_command_warns_of_a_saved_change_that_no_longer_fits(self):
+        self.changes.write_text('{"99": {"game": "ghost", "fav": true}}')
+        for command in (('find', 'golf'), ('fav', '2'), ('unfav', '2'), ('cat', '2', 'Peleas'), ('fav', 'contra'), ('fav', '99')):
+            with self.subTest(command):
+                self.assertIn("99 'ghost' no está", self.run_cli(*command)[1])
+
+    def test_no_warning_for_the_entry_that_the_command_replaces(self):
+        """Deleting it, as the warning asks, would lose the new change."""
+        self.changes.write_text('{"1": {"game": "other", "cat": "Naves"}}')
+        self.assertNotIn('Aviso', self.ok('fav', '1'))
+
 
 class Change(Cli):
     def test_criterion_1_more_than_one_match_changes_nothing_and_lists_the_candidates(self):
@@ -214,6 +226,25 @@ class Change(Cli):
             self.assertEqual(self.run_cli('fav', '2')[0], 1)
         self.assertEqual(self.changes.read_bytes(), before)
 
+    def test_a_second_command_waits_and_no_change_is_lost(self):
+        """The second starts when the first has read the file and has not saved it yet."""
+        read, second = build.read_changes, []
+
+        def read_then_start_another(path):
+            changes = read(path)
+            # its own process, so it needs the same patch as Fake: no listed classics in the fake catalog
+            code = "import sys,classics,pandora; classics.apply=lambda c: c; sys.exit(pandora.main(['fav','2']))"
+            second.append(subprocess.Popen([sys.executable, '-c', code], cwd=ROOT, stdout=subprocess.DEVNULL))
+            self.addCleanup(second[0].kill)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                second[0].wait(2)       # without a lock it ends here, and the first then saves over its change
+            return changes
+
+        with mock.patch.object(build, 'read_changes', read_then_start_another):
+            self.ok('fav', '1')
+        self.assertEqual(second[0].wait(60), 0)
+        self.assertEqual(sorted(self.saved()), ['1', '2'])
+
 
 class DataFolder(Cli):
     def test_it_needs_pandora_data(self):
@@ -260,6 +291,9 @@ class Survives(Cli):
         return {name: (*rest, mark) for (name, *rest), mark in zip(rows, marks, strict=True)}
 
     def test_criterion_2_a_favourite_and_a_category_survive_catalog_py_and_classics_py(self):
+        labels = {r['id']: r['label'] for r in json.loads((self.data / 'catalog.json').read_text())}
+        for number, name in ((3, 'Naves'), (15, 'Deportes')):      # classics.apply sets them, before any change
+            self.assertEqual(self.rows(self.ok('find', labels[number]))[number].split()[1], name)
         before = self.built()
         self.assertEqual((before['g3'], before['g15'], before['g14']), ((3, 0, 0), (5, 3, 0), (5, 0, 0)))
         self.ok('cat', '3', 'Peleas')       # from Naves
