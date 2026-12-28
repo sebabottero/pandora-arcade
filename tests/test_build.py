@@ -268,7 +268,7 @@ class CardFavourites(Fake):
         self.assertEqual(result['favs'], 2)
         self.assertEqual({name for (name, _), record in zip(rows, records) if record[1]}, {'alpha', 'zeta'})
         self.assertEqual({name for name, extra in rows if extra == build.FAV}, {'alpha', 'zeta'})
-        self.assertNotIn((7, 7), {record[2:] for record in records}, 'only the marks are taken')
+        self.assertEqual({record[2:] for record in records}, {(7, 7)}, 'the settings of the card are kept')
         self.assertEqual(json.dumps(CATALOG), before)
 
     def test_a_removed_favourite_goes_back_to_its_button(self):
@@ -313,6 +313,53 @@ class CardFavourites(Fake):
             runpy.run_path(argv[0], run_name='__main__')
         rows, records = self.read()
         self.assertEqual([name for (name, _), record in zip(rows, records) if record[1]], ['bravo'])
+
+
+class CardSettings(Fake):
+    """With the files read from the card, its recent games and per-game settings are kept."""
+    def read_card(self, rows, recents=None):
+        """A folder as read from the card. rows: (name, first, mark, third, fourth) in the order of the card's ids."""
+        folder = self.temp / 'read'
+        card(folder, [game(i, row[0]) for i, row in enumerate(rows, 1)])
+        (folder / 'config.bin').write_bytes(b''.join(struct.pack('<4i', *row[1:]) for row in rows))
+        if recents is None:
+            (folder / 'rcp_roms').unlink()
+        else:
+            (folder / 'rcp_roms').write_text(''.join(f'{n}\n' for n in recents))
+        return str(folder)
+
+    def built(self):
+        db = sqlite3.connect(self.out / 'games4000.db')
+        names = [name for name, in db.execute('select game from tbl_game order by id')]
+        db.close()
+        records = dict(zip(names, struct.iter_unpack('<4i', (self.out / 'config.bin').read_bytes())))
+        return records, [names[int(n)] for n in (self.out / 'rcp_roms').read_text().split()]
+
+    def test_the_settings_go_with_their_game_and_a_new_game_has_those_of_the_catalog(self):
+        # alpha, bravo and delta are not on the card: zeta is on it, at another position
+        folder = self.read_card([('zeta', 4, 1, 8, 9), ('alpha', 5, 0, 6, 7)])
+        self.build(self.out, favs=folder)
+        records, _ = self.built()
+        self.assertEqual((records['zeta'], records['alpha']), ((4, 1, 8, 9), (5, 0, 6, 7)))
+        self.assertEqual((records['bravo'], records['delta']), ((0, 0, 14, 15), (0, 0, 20, 21)))
+
+    def test_the_recents_of_the_card_are_kept_in_order_and_an_unlisted_one_is_dropped(self):
+        rows = [(name, 0, 0, 1, 1) for name in ('zeta', 'mango', 'delta', 'alpha')]     # mango is hidden
+        self.build(self.out, favs=self.read_card(rows, recents=[2, 1, 0, 2]))
+        self.assertEqual(self.built()[1], ['delta', 'zeta'])
+
+    def test_no_recents_on_the_card_is_none_in_the_package(self):
+        self.build(self.out, favs=self.read_card([('zeta', 0, 0, 1, 1)], recents=[]))
+        self.assertEqual(self.built()[1], [])
+
+    def test_a_folder_without_rcp_roms_keeps_the_recents_of_the_catalog(self):
+        self.build(self.out, favs=self.read_card([('zeta', 0, 0, 1, 1)]))
+        self.assertEqual(self.built()[1], ['bravo', 'alpha', 'delta'])
+
+    def test_two_rows_with_the_same_name_on_the_card_do_not_move_the_recents(self):
+        rows = [(name, 0, 0, 1, 1) for name in ('zeta', 'zeta', 'alpha')]
+        self.build(self.out, favs=self.read_card(rows, recents=[2]))
+        self.assertEqual(self.built()[1], ['alpha'])
 
 
 class AddedGames(Fake):
