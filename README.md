@@ -18,8 +18,9 @@ Clean catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) 
 
 ## Status
 
-Prototype. On 2026-12-27 a test card booted on a real console: games ran and the menu colours were right. The search finds
-any part of a name, and the console lists the favourites first by itself. The full-size star has not been checked there yet.
+Version 1.0.0 (`CHANGELOG.md`). On 2026-12-28 the test card passed the whole checklist on a real console: menu, buttons, search,
+favourites, recents and one game of each kind. The full-size star has not been checked there yet. The game manager is still a
+prototype.
 
 Tests: `python3 -m unittest discover -s tests` (standard library only).
 

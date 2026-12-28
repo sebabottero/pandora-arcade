@@ -22,5 +22,6 @@ The first 10 games of each of the five buttons are from ten different series.
 
 ## Notes
 - The main list is no longer A-Z at the start. The console still puts the favourites first there.
-- That the buttons follow the row id is inferred from the alphabetical order seen on the console: still to be confirmed there.
+- That the buttons follow the row id is inferred from the alphabetical order seen on the console: the first game of each
+  button matched on 2026-12-28.
 - `build.py` stops when `RANK`, `KNOWN` and the lists do not fit each other, or a ranked game is missing or hidden.

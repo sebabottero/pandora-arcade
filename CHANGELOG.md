@@ -1,0 +1,16 @@
+# Changelog
+
+Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag (`v1.0.0`) on the commit that built the package.
+
+## 1.0.0 · 2026-12-28
+
+First full version. Checked on a real console with the test card.
+
+- **Games:** 3,024 games with Western names and no repeats. Games that would read the same show what tells them apart.
+- **Menu:** own theme, five category buttons and Otros, each starting with the best known games.
+- **Favourites:** 23, taken from the marks made on the console.
+- **Added game:** Super Mario Advance 2 (GBA).
+- **Card script:** `card.py` checks the card, saves what it replaces, compares every file and can undo.
+
+To tell whether a card holds this version, the SHA-256 of its `games4000.db` is
+`cb9f9b9425064eacb699a8bea13af37ad40bad21bf5236d71207fd726bfa1f61`. A rebuild can give other bytes with another SQLite version.
