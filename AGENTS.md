@@ -35,4 +35,5 @@ Product decisions go in `docs/decisions/NNN-<topic>.md` (copy `000-template.md`)
 No test can check these: the reviewer does.
 - Never turn a red test green by loosening the assertion or skipping the test.
 - Do not flash or write to a real card unless asked.
+- Never write to the original card content (`Documents/Pandora`), by script or by hand. Why: it is the only backup.
 - No new dependencies without asking.
