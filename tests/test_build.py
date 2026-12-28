@@ -262,6 +262,25 @@ class CardFavourites(Fake):
         folder = self.marked('mango', 'alpha')      # mango is hidden
         self.assert_refused('mango', self.out, favs=folder)
 
+    def test_a_folder_with_a_hash_in_its_name_is_read_and_leaves_nothing_behind(self):
+        folder = self.temp / 'read#1%20'
+        os.rename(self.marked('alpha'), folder)
+        self.build(self.out, favs=str(folder))
+        self.assertEqual([name for (name, _), record in zip(*self.read()) if record[1]], ['alpha'])
+        self.assertFalse((self.temp / 'read').exists())
+
+    def test_an_empty_folder_name_is_not_taken_as_no_folder(self):
+        with self.assertRaises((OSError, sqlite3.Error)):
+            self.build(self.out, favs='')
+        self.assertFalse(self.out.exists())
+
+    def test_an_added_game_is_marked_by_its_new_name(self):
+        games = [dict(game(3, 'My Game'), copy=['extra/bravo.bin', 'roms/My Game.zip'])]
+        shutil.rmtree(self.game)
+        card(self.game, games)
+        self.build(self.out, catalog=games, favs=self.marked('MyGame', games=[game(3, 'MyGame')]))
+        self.assertEqual(self.read()[0], [('MyGame', build.FAV)])
+
     def test_the_command_line_takes_the_folder_last(self):
         folder, data = self.marked('bravo'), self.temp / 'data'
         data.mkdir()
@@ -287,7 +306,9 @@ class AddedGames(Fake):
         card(self.game, self.CATALOG)
 
     def test_the_file_and_its_row_get_the_same_name_without_spaces(self):
+        before = json.dumps(self.CATALOG)
         self.build(self.out, catalog=self.CATALOG)
+        self.assertEqual(json.dumps(self.CATALOG), before)
         db = sqlite3.connect(self.out / 'games4000.db')
         names = {name for name, in db.execute('select game from tbl_game')}
         shown = {name for name, in db.execute('select name from tbl_en')}
@@ -302,11 +323,20 @@ class AddedGames(Fake):
                          ['SuperGame2TheWorld.cfg', 'SuperGame2TheWorld.gba'])
         self.assertIn('game_buffer_width = "256"\n', (self.out / 'romsmgba' / 'SuperGame2TheWorld.cfg').read_text())
 
-    def test_a_name_already_used_by_another_game_stops_before_writing(self):
-        catalog = [self.CATALOG[0], dict(self.CATALOG[1], game='SuperGame2TheWorld', suffix='.gba', emu=10)]
+    def test_only_a_gba_game_gets_one(self):
         shutil.rmtree(self.game)
-        card(self.game, catalog)
-        self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
+        card(self.game)
+        self.build(self.out)
+        self.assertEqual([p.name for p in (self.out / 'roms').iterdir()], ['bravo.bin'])
+
+    def test_a_name_already_used_by_another_game_stops_before_writing(self):
+        for name in ('SuperGame2TheWorld', 'supergame2theworld'):       # the card ignores the letter case
+            for keep in (True, False):      # the file of a hidden game is on the card too
+                with self.subTest(name=name, keep=keep):
+                    catalog = [self.CATALOG[0], dict(self.CATALOG[1], game=name, suffix='.gba', emu=10, keep=keep)]
+                    shutil.rmtree(self.game)
+                    card(self.game, catalog)
+                    self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
 
 
 class Content(Fake):

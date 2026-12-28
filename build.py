@@ -9,7 +9,7 @@ H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
 ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
 LANGS=('en','sp','cn','ko','tw')
-GBA_CFG='videoThreadEnable=1\ngame_buffer_width = "256"\ngame_buffer_height = "240"\naudio_sample=1\n'   # as the factory GBA games
+GBA_CFG='videoThreadEnable=1\ngame_buffer_width = "256"\ngame_buffer_height = "240"\naudio_sample=1\n'   # as DragonBallAdventureA.cfg
 key=lambda r:f"{r['game']}|{r['suffix']}|{r['emu']}"
 def balanced(s): return re.sub(r'\s*\([^)]*$','',s).strip() or s
 def searchkey(label,alt=(),limit=72):
@@ -65,7 +65,7 @@ def order(cat):
     return sorted(k,key=lambda r:(r.get('rank',0),re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
 def read_favs(game):
     """Favourites marked on the console itself: config.bin is indexed by position, ordered by id."""
-    db=sqlite3.connect(f'file:{game}/games4000.db?mode=ro&immutable=1',uri=True)
+    db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
     rows=db.execute('select game,suffix,emu_type from tbl_game order by id').fetchall(); db.close()
     d=open(game+'/config.bin','rb').read()
     if len(d)!=16*len(rows): raise ValueError('config.bin no coincide con la base de juegos')
@@ -76,17 +76,16 @@ def with_favs(games,folder):
     lost=marked-set(map(key,games))
     if lost: raise ValueError(f'favoritos de la tarjeta que no están en la lista: {sorted(lost)}')
     return [dict(r,fav=key(r) in marked) for r in games]
-def plain_names(games):
+def plain_names(games,catalog):
     """An added game (copy) gets a file name without spaces: the console starts games with a text command."""
-    done=[]
+    done=[]; used={(r['game'].lower(),r['suffix'].lower()) for r in catalog if not r.get('copy')}   # the card ignores the letter case
     for r in games:
         if r.get('copy'):
             s,d=r['copy']; name=re.sub('[^A-Za-z0-9]','',r['game'])
+            if (name.lower(),r['suffix'].lower()) in used: raise ValueError(f'dos juegos con el mismo archivo: {name}')
+            used.add((name.lower(),r['suffix'].lower()))
             r=dict(r,game=name,copy=[s,f'{os.path.dirname(d)}/{name}{os.path.splitext(d)[1]}'])
         done.append(r)
-    keys=[key(r) for r in done]
-    for r,k in zip(done,keys):
-        if r.get('copy') and keys.count(k)>1: raise ValueError(f'dos juegos con el mismo archivo: {k}')
     return done
 def write_db(src,dst,games,font):
     shutil.copyfile(src,dst); db=sqlite3.connect(dst); c=db.cursor()
@@ -135,8 +134,8 @@ def build(game,out,catalog,theme,favs=None):
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
         if os.path.isabs(d) or '..' in d.split('/'): raise ValueError(f'destino de copia fuera de la salida: {d}')
-    games=plain_names(games)
-    if favs: games=with_favs(games,favs)
+    games=plain_names(games,catalog)
+    if favs is not None: games=with_favs(games,favs)
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
