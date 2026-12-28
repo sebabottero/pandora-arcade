@@ -11,7 +11,8 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
 - `pandora.py`: searches the games, saves favourites and categories in `changes.json`, which `build.py` applies last, and adds or removes games.
 - `added.py`: what `add` and `remove` do; the games are in `added.json` and `added/`, which `build.py` puts in the package.
-- `card.py`: copies a `build.py` output to the microSD and undoes it (macOS, run by the owner with sudo).
+- `card.py`: copies a `build.py` output to the microSD, or builds it from what is on the original card (`--build`), and undoes
+  it (macOS, run by the owner with sudo).
 - `prototipo/plantilla.html`: game manager prototype. It saves nothing.
 - `README.md` is for visitors; how to run each script is in `docs/usage.md`.
 - `tests/`: repo rules and script tests.
@@ -22,7 +23,7 @@ Every rule in this section is either `E:` (a test fails CI when it breaks) or en
 - E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit, plus the two README screens in `docs/img/` (no game or factory art in them). Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`, `test_only_the_two_readme_screens_may_be_images`.
 - E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
 - E: `build.py`, `theme.py` and `preview.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` and `PreviewOutput` in `tests/test_theme.py`.
-- E: `card.py` writes only to the card asked for (size and partition table; the original must equal its image), saves what it replaces before writing, and leaves partition 3 as type 0x83. Why: the card may hold the only copy of what was on it, and the console does not start from a wrong table. Test: `tests/test_card.py`.
+- E: `card.py` writes only to the card asked for (size and partition table; the original must equal its image, or be the same card with the files of the last write), saves what it replaces before writing, and leaves partition 3 as type 0x83. Why: the card may hold the only copy of what was on it, and the console does not start from a wrong table. Test: `tests/test_card.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
 
 ## Risk tiers

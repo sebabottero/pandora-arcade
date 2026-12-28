@@ -13,8 +13,19 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
 ## Rules
 - Disk: exactly one external, removable USB disk of 63,864,569,856 bytes (test) or 31,299,993,600 bytes (original). Its first
   sector is the one of `pandora-sd.img`; only the type byte of partition 3 (offset 482) may differ.
-- Original card: the whole disk must have the SHA-256 of `pandora-sd.img` before anything changes, the type byte included.
-  The type byte is read as 0x83 in that hash, so a 0x0C left by a cut passes.
+- Original card with no write that reached the card: the whole disk must have the SHA-256 of `pandora-sd.img` before anything
+  changes, the type byte included. The type byte is read as 0x83 in that hash, so a 0x0C left by a cut passes.
+- Original card written before (only with `--build`): same serial, size and table, and the files of the last write. The
+  journals that reached `writing` are replayed in order: a finished one leaves its package, an undone one what it restored and
+  none of what it added. Each of those files must have that hash, except `config.bin` (16 bytes per game of the card's list)
+  and `rcp_roms` (positions of that list), which the console rewrites. Else the image check decides, else it stops.
+- `--build` builds the package with `build.py`: with `games4000.db`, `config.bin` and `rcp_roms` of a written card, and with
+  none of them while the card is on the factory list (equal to the image, or every write undone).
+- The package built is saved next to the journal before it says `writing`. A cut is finished with those bytes, checked
+  against the journal, never with a new build. A cut `undo` is finished only with `undo`.
+- A saved favourite (`changes.json`) stops counting once written to the real original card: after the compare and the 0x83,
+  before `done`. Only an entry that still has that value. `undo` puts it back, unless there is a newer value or the game is
+  gone. Categories are never consumed.
 - Test card: `--from` names the package it holds now. Its game list and favourites must match.
 - Saving happens with the partition mounted read only. It is mounted read-write only after the journal says `writing`,
   and by then the save is complete and the free space checked.
@@ -35,9 +46,11 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
 - Writing a whole image: it would replace the ROMs and 31 GB for a package of about 6 MB.
 
 ## Notes
-- The original card can be written only while it equals the image. After a finished write, or an undo (mounting read-write
-  changes the file system), it does not: `write` stops and says that this is expected. A second package for it needs a
-  change in the script.
+- A `PACKAGE` given by hand goes to the original card only while it equals the image (or to finish a cut): after a write or
+  an undo it does not, as mounting read-write changes the file system. Later writes use `--build`, approved by the owner on
+  2026-12-28. Keeping the image check for them would have made the first write the only one.
+- A game taken out with `remove` leaves its file on the card, unused: no delete on the only original card.
+- If the console writes a file of the package that was not seen yet (a `.cfg`, say), the next write stops and names it.
 - `PANDORA_DATA` is required: a save next to the script would be lost with a worktree.
 - A rehearsal (`--image`) keeps its own saves: an image of the card has the same volume serial number.
 - Do not pull the original card while its files are saved (seconds). Back in the Mac with type 0x0C, macOS mounts it by itself

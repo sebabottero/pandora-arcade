@@ -6,6 +6,9 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 
 - **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
   it in the package. Arcade ones are marked to try. Not tried on the console yet.
+- **Writing the original card again:** `card.py write --card original --build` makes the package with what is on the card
+  (favourites, recent games and settings) plus what was saved on the computer. `undo` still takes it back. A saved favourite
+  stops counting once it is on the card.
 
 ## 1.1.0 · 2026-12-28
 

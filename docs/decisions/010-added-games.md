@@ -29,6 +29,6 @@ A row also needs what only the factory has: the other fields of the database, tw
 
 ## Notes
 - **The console has not been tried** with an added game: emulator, folder and model come from the data.
-- `remove` takes the game out of the next package. A file already copied to the card stays there, unused. To solve with the card
-  write of the `pandora` CLI (PR 3).
+- `remove` takes the game out of the next package. A file already copied to the card stays there, unused: the card write does
+  not delete it (decision 006).
 - The mark an added or removed game left on the card does not stop a build: `gone` in `added.json` lists what was removed.
