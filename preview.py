@@ -1,16 +1,19 @@
 """Compose the console screens as the JSON describes them (simulation: badges/star position are approximate).
 
-Usage: preview.py GAME_DIR OUT_PREFIX QUERY [THEME_DIR]. Files in THEME_DIR win over the card's.
+Usage: preview.py GAME_DIR OUT_PREFIX QUERY [THEME_DIR [LANG]]. LANG is a language of the console (default en); files in
+THEME_DIR/dx.<LANG>.1280x720 win over the card's. An empty THEME_DIR is no theme.
 The three PNG files must be outside the original card copy and GAME_DIR."""
 import io,json,sqlite3,struct,subprocess,sys,os,zlib
 from PIL import Image,ImageDraw,ImageFont
 import build
-GAME,OUT,Q=sys.argv[1:4]; THEME=sys.argv[4] if len(sys.argv)>4 else None
+GAME,OUT,Q=sys.argv[1:4]; THEME=sys.argv[4] if len(sys.argv)>4 else None; LANG=sys.argv[5] if len(sys.argv)>5 else 'en'
+if LANG not in build.LANGS: raise ValueError(f"idioma desconocido: {LANG!r}; uno de {', '.join(build.LANGS)}")
+FOLDER=f'dx.{LANG}.1280x720'; THEME=THEME and os.path.join(THEME,FOLDER)
 def checked(path):
     """The real file behind path, if it may be written. check_out gets a name below it: it would list the file itself."""
     return os.path.dirname(build.check_out(GAME,os.path.join(path,'_')))
 LIST,MENU,SEARCH=[checked(OUT+end) for end in('_lista.png','_menu.png','_buscar.png')]   # all three before writing any
-H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__)); D=GAME+'/dx.en.1280x720'; KEY=open(H+'/key.bin','rb').read()
+H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__)); D=f'{GAME}/{FOLDER}'; KEY=open(H+'/key.bin','rb').read()
 def find(rel):
     new=THEME and os.path.join(THEME,rel)
     return new if new and os.path.exists(new) else os.path.join(D,rel)
@@ -46,15 +49,16 @@ def screen(file,rows,out,tab=None,q=None,sel=0):
         elif t=='keyboard' and q is not None:
             for s in w['widgets']:
                 if s.get('path') and s.get('name')!='enter_img': put(s['path'],s['x'],s['y'])
-            # one highlighted key: the last letter typed
-            i=w['key_grid_chars'].index(q[-1].upper())
-            put(w['key_grid_imgs'][i],w['key_grid_x']+i%w['key_grid_cols']*w['key_grid_dx'],w['key_grid_y']+i//w['key_grid_cols']*w['key_grid_dy'])
+            # one highlighted key: the last letter typed, if this keyboard has it (the Korean one has no H, for example)
+            if q[-1].upper() in w['key_grid_chars']:
+                i=w['key_grid_chars'].index(q[-1].upper())
+                put(w['key_grid_imgs'][i],w['key_grid_x']+i%w['key_grid_cols']*w['key_grid_dx'],w['key_grid_y']+i//w['key_grid_cols']*w['key_grid_dy'])
             f,c=font('search_char'); d.text((704,214),q,font=f,fill=c)
         elif t=='menu_3x3' and q is None and tab is not None:
             put(w['class_bg'],w['x'],w['y']); put(w['class_img'][tab],w['mx']+w['mdx']*(tab%3),w['my']+w['mdy']*(tab//3))
     S.convert('RGB').save(out)
 FIRST='order by g.extra_info=5 desc,g.id limit 10'   # the console puts the favourites first by itself
-B="select g.id,n.name,g.game_type,g.extra_info=5,g.game from tbl_game g join tbl_en n using(id) "
+B=f"select g.id,n.name,g.game_type,g.extra_info=5,g.game from tbl_game g join tbl_{LANG} n using(id) "
 screen('main_menu',db.execute(B+FIRST).fetchall(),LIST)
 screen('main_class_menu',db.execute(B+FIRST).fetchall(),MENU,tab=2)
 r=db.execute(B+"where n.idx like ? order by g.id",(f'%{Q}%',)).fetchall(); print(Q,len(r),[x[1] for x in r[:14]]); screen('main_class_menu',r,SEARCH,q=Q)

@@ -1,7 +1,8 @@
 """Write the cleaned catalog, favourites and theme to a new or empty output folder. Never deletes ROMs.
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
-this script. FAVOURITES_DIR has the games4000.db and config.bin read from the card: its marks replace the catalog's.
+this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has
+the games4000.db and config.bin read from the card: its marks replace the catalog's.
 The changes saved by pandora.py (changes.json, next to catalog.json) win over both."""
 import json,re,struct,sqlite3,shutil,os,sys
 from pathlib import Path
@@ -162,10 +163,12 @@ def check_ids(game,games):
     for r in games:
         if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
 def build(game,out,catalog,theme,favs=None,changes=None):
-    """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720.
+    """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over each dx.<language>.1280x720.
     favs: folder with the DB and config.bin read from the card. changes: from read_changes()."""
     out=check_out(game,out)
-    if not os.path.isfile(theme+'/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}')
+    folders=[f'dx.{l}.1280x720' for l in LANGS]
+    for folder in folders:
+        if not os.path.isfile(f'{theme}/{folder}/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}/{folder}')
     games=order(classics.apply(catalog)); check_ids(game,games)
     for r in games:     # the name comes from the card's DB: a "../" in it must not write elsewhere
         d=r['copy'][1] if r.get('copy') else ''
@@ -186,7 +189,7 @@ def build(game,out,catalog,theme,favs=None,changes=None):
             s,d=r['copy']; s=s if os.path.isabs(s) else game+'/'+s
             if not os.path.exists(out+'/'+d): os.makedirs(os.path.dirname(out+'/'+d),exist_ok=True); shutil.copyfile(s,out+'/'+d); copied.append(d)
             if d.endswith('.gba'): Path(out,d).with_suffix('.cfg').write_text(GBA_CFG)
-    shutil.copytree(theme,out+'/dx.en.1280x720',dirs_exist_ok=True,copy_function=shutil.copyfile)
+    for folder in folders: shutil.copytree(f'{theme}/{folder}',f'{out}/{folder}',dirs_exist_ok=True,copy_function=shutil.copyfile)
     for n,b in(('config.bin',cfg),('rcp_roms',''.join(f'{i}\n' for _,i in rec).encode())):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')

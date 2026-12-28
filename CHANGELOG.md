@@ -2,8 +2,13 @@
 
 Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on a commit whose code builds that package.
 
-## Unreleased
+## 1.1.0 · 2026-12-28
 
+Not yet checked on a console. The game database is the same as in 1.0.0; only the theme folders change.
+
+- **Command line:** `pandora.py` finds games and saves favourites and categories that the next build keeps.
+- **Menu:** the theme is in Spanish when the console is set to Spanish, and in English in every other language. A console
+  set to English now shows the English texts.
 - **Licence:** the code is now MIT.
 - **Docs:** a README for visitors, with two screens; the details moved to `docs/usage.md`.
 - **Removed:** the simulation of the Batocera screens.
