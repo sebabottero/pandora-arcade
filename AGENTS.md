@@ -18,10 +18,9 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 Every rule in this section is either `E:` (a test fails CI when it breaks) or ends with `(until YYYY-MM-DD)`: by that date, test it or delete it.
 - E: Only `.py`, `.md`, `.html` and `.yml` files up to 60 KB, in every commit. Why: ROMs, factory art, `key.bin` and card copies are not ours to publish, and a deleted file stays in the history. Test: `test_no_card_content_in_git`.
 - E: Every Python file compiles. Why: `build.py` and `theme.py` are run by hand against card files, not by a build that would catch it. Test: `test_sources_compile`.
-- E: `build.py` and `theme.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` in `tests/test_theme.py`.
+- E: `build.py`, `theme.py` and `preview.py` refuse to write inside the original card content (`Documents/Pandora`). Why: it is the only backup. Test: `Guard` in `tests/test_build.py`, `test_an_output_that_could_touch_the_original_or_mix_with_old_files_stops_before_writing` and `PreviewOutput` in `tests/test_theme.py`.
 - E: `card.py` writes only to the card asked for (size and partition table; the original must equal its image), saves what it replaces before writing, and leaves partition 3 as type 0x83. Why: the card may hold the only copy of what was on it, and the console does not start from a wrong table. Test: `tests/test_card.py`.
 - Never paste key bytes or a generated catalog into an allowed file. Why: the test above only sees type and size. (until 2027-01-31)
-- Never write to the original card content (`Documents/Pandora`). Why: it is the only backup. `preview.py` does not block it. (until 2027-01-31)
 
 ## Risk tiers
 | Tier | Examples | Review before merge |
@@ -36,4 +35,5 @@ Product decisions go in `docs/decisions/NNN-<topic>.md` (copy `000-template.md`)
 No test can check these: the reviewer does.
 - Never turn a red test green by loosening the assertion or skipping the test.
 - Do not flash or write to a real card unless asked.
+- Never write to the original card content (`Documents/Pandora`), by script or by hand. Why: it is the only backup.
 - No new dependencies without asking.
