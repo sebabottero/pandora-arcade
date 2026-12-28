@@ -213,11 +213,11 @@ class Base(unittest.TestCase):
             writable(dst)
             if fault.hit():
                 # FAT may lose the atomicity: the target is left half written or gone
-                if fault.mode == 'half' and not str(dst).endswith('journal.json'):
+                if fault.mode == 'half' and not str(dst).endswith(('journal.json', 'changes.json')):
                     data = Path(src).read_bytes()
                     Path(dst).write_bytes(data[:len(data) // 2] + bytes(len(data) - len(data) // 2))
                     remove(src)
-                elif fault.mode == 'gone' and not str(dst).endswith('journal.json'):
+                elif fault.mode == 'gone' and not str(dst).endswith(('journal.json', 'changes.json')):
                     Path(dst).unlink(missing_ok=True)
                 raise fault.error('injected')
             replace(src, dst)
@@ -632,6 +632,7 @@ class Undo(Base):
                 self.assertEqual(self.write(kind), 0, self.out)
                 self.assertEqual(self.undo(kind), 0, self.out)
                 self.assertEqual(tree(disk['part']), expected(CARD))
+                self.assertNotIn('El último intento', self.out)
                 self.assert_ready(disk)
 
     def test_undo_twice_changes_nothing(self):
@@ -819,6 +820,8 @@ class StoppedWhileSaving(Base):
         make_tree(newer, {**NEW, INFO: b'{"newer": 3}'})
         self.stop_while_saving('test', '--from', self.new, package=newer)
         self.assertEqual(self.undo(), 0, self.out)
+        self.assertIn('El último intento no cambió la tarjeta', self.out)
+        self.assertIn(str(self.saves()[0]), self.out)
         self.assertNotIn('ya está deshecho', self.out)
         self.assertEqual(tree(disk['part']), expected(CARD))
         self.assert_ready(disk)
@@ -882,7 +885,7 @@ class OriginalAlreadyWritten(Base):
                     self.assertEqual(self.undo('original'), 0, self.out)
                 before = tree(disk['part'])
                 self.assertEqual(self.write('original'), 1, self.out)
-                for words in ('ya se escribió', 'está bien', 'cambiar el script'):
+                for words in ('ya se escribió', 'está bien', '--build'):
                     self.assertIn(words, self.out)
                 self.assertNotIn('hasta saber por qué', self.out)
                 self.assertEqual(tree(disk['part']), before)

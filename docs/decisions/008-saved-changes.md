@@ -24,4 +24,5 @@ marks read from the card replace the favourites. A change edited in the catalog 
 ## Notes
 - The file keeps the name of the button and not its numbers, as Deportes and Otros share one `game_type` (decision 004).
 - A new category does not change the place of the game in the popularity order (decision 005).
-- A saved favourite keeps winning over later edits on the console until its entry is deleted.
+- A saved favourite keeps winning over later edits on the console until `card.py` writes it to the original card with
+  `--build`, which removes it from the file (decision 006). A saved category stays: every build starts from the catalog.

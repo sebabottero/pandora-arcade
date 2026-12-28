@@ -80,7 +80,7 @@ Then read [docs/usage.md](docs/usage.md) to run it on your files. `theme.py`, `b
 | `classics.py` | The lists behind the buttons and the popularity order |
 | `pandora.py`, `added.py` | Search, add and remove games, and change favourites and categories for the next build |
 | `theme.py`, `preview.py` | Build the menu theme and draw simulated console screens |
-| `build.py`, `card.py` | Write the new menu files, and copy them to the microSD (macOS) |
+| `build.py`, `card.py` | Write the new menu files, and copy them to the microSD, keeping what you marked on the console (macOS) |
 | `prototipo/` | Prototype of a game manager. It saves nothing |
 
 ## Status

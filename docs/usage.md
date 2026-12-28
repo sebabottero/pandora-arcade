@@ -61,7 +61,8 @@ shares with the others, or when those names do not all start with the same word.
 ### Favourites and added games
 
 `build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]`: the last folder has the `games4000.db` and `config.bin` read from the
-card, and its marks replace the favourites of the catalog. A favourite saved with `pandora.py` wins over both. An added game gets a file name without spaces, and a GBA one its
+card, and its marks replace the favourites of the catalog. With those files, the per-game settings of `config.bin` and the
+recent games (`rcp_roms`, when the folder has it) are kept too. A favourite saved with `pandora.py` wins over both. An added game gets a file name without spaces, and a GBA one its
 `.cfg`. See `decisions/007-card-favourites.md`.
 
 ### Change favourites and categories
@@ -79,8 +80,10 @@ python3 pandora.py cat 557 Naves               # Arcade, Naves, Peleas, "Beat 'e
 - **More than one match:** `fav`, `unfav` and `cat` change nothing and list the candidates, to choose one by id.
 - **A number is always an id:** `fav 1942` marks the game with id 1942, not the game called 1942. The command shows which game it
   changed and lists the ones with that number in their name.
-- **A saved change stays** until another one replaces it, and wins over the mark made on the console. To drop one, delete its entry
-  from `changes.json`. `build.py` asks for that when the game is no longer visible.
+- **A saved category stays** until another one replaces it. **A saved favourite** wins over the mark made on the console until
+  `card.py write --card original --build` puts it on the card: then it stops counting, so later edits on the console are kept.
+  After that, `find` shows the mark of the catalog; with `--favs <copy folder>/package` it shows the written one.
+- To drop a change, delete its entry from `changes.json`. `build.py` asks for that when the game is no longer visible.
 - **Deportes:** the console does not show a favourite in that button, only in Favoritos and Otros.
 
 The messages are in Spanish. The exit code is 1 when nothing was found or changed. See `decisions/008-saved-changes.md`.
@@ -104,7 +107,7 @@ python3 pandora.py remove 100000                     # an added game, by id or n
   factory set with the most similar name, else the most used one.
 - **`build.py` stops** before writing if `added.json` is damaged, a copy is missing, the file or its `.cfg` is already in
   `<GAME folder>`, or the game no longer fits the catalog. The message names the game and, when it helps, the `remove` command.
-- **`remove` does not delete from a card:** a file already copied there stays, unused.
+- **`remove` does not delete from a card:** a file already copied there stays, unused, also after the next write.
 
 See `decisions/010-added-games.md`.
 
@@ -140,16 +143,35 @@ the Japanese one is cut at a whole word.
 
 > [!WARNING]
 > `card.py` was written for the two cards of its author. For `test` it checks the exact size, the partition table and the package
-> that `--from` names. For `original` it also checks the SHA-256 of the whole card. Another card of the same size and table could pass
+> that `--from` names. For `original` it also checks the SHA-256 of the whole card, or the files of the last write. Another card of the same size and table could pass
 > as `test`, so check which card is connected. The values are constants at the top of the script.
 > Changing them is at your own risk: keep a full image of your card first.
 
 macOS only. `PACKAGE` is an output folder of `build.py`. Put `PANDORA_DATA` after `sudo`, or `sudo` drops it.
 
+### Update the original card
+
+```sh
+sudo PANDORA_DATA=<data folder> <python with Pillow> card.py write --card original --build <factory GAME folder> <theme folder>
+```
+
+`card.py` builds the package itself: with the favourites, recent games and settings on the card, the changes saved with
+`pandora.py` (for the same game, the computer wins) and the added games. `<factory GAME folder>` is only read.
+
+- **First write of a factory card:** nothing is read from the card, so its marks are not taken.
+- **Later writes:** the card is accepted when it is the same one and its files are those of the last write. `config.bin` and
+  `rcp_roms` change while playing: only their shape is checked. Any other difference stops it and names the files. A card put
+  back to factory passes by its image.
+- **After a cut,** the same command finishes with the package saved before writing; favourites marked later wait for the next
+  write. After a cut `undo`, run `undo` again.
+- **`undo`** also puts back the saved favourites that the write used, unless there is a newer one or the game is gone.
+
+### The other forms
+
 ```sh
 # 64 GB test card: --from is the package it holds now
 sudo PANDORA_DATA=<data folder> python3 card.py write --card test <PACKAGE> --from <package on the card>
-# original card: it must still be equal to pandora-sd.img, and the whole card is read first
+# original card, a package built by hand: only while it is equal to pandora-sd.img, and the whole card is read first
 sudo PANDORA_DATA=<data folder> python3 card.py write --card original <PACKAGE>
 # put back what was there before the last write: the line of the card that was written
 sudo PANDORA_DATA=<data folder> python3 card.py undo --card test
@@ -161,4 +183,5 @@ sudo PANDORA_DATA=<data folder> python3 card.py undo --card original
 - The messages are in Spanish. `PARADO` says what was not done and `LISTO` that the card can go to the console.
 - To rehearse, attach a disk image of the card's size and add `--image diskN`, without `sudo`.
 
-The original card can be written only while it equals its image, so once. See `decisions/006-card-script.md`.
+A `PACKAGE` goes to the original card only while it equals its image; later writes take `--build`. See
+`decisions/006-card-script.md`.

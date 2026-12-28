@@ -2,7 +2,8 @@
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
 this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has
-the games4000.db and config.bin read from the card: its marks replace the catalog's.
+the games4000.db, config.bin and rcp_roms read from the card: its marks replace the catalog's, and its per-game settings
+and recent games are kept.
 The changes saved by pandora.py (changes.json, next to catalog.json) win over both. The games added with it (added.json and
 the files in added/) join the catalog."""
 import collections,json,re,struct,sqlite3,shutil,os,sys
@@ -72,19 +73,38 @@ def order(cat):
     return sorted(k,key=lambda r:(r.get('rank',0),re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
 def read_favs(game):
     """Favourites marked on the console itself: config.bin is indexed by position, ordered by id."""
+    return dict(card_rows(game))
+def card_rows(game):
+    """(game|suffix|emu, its four numbers in config.bin) for each row of the card, by position."""
     db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
     rows=db.execute('select game,suffix,emu_type from tbl_game order by id').fetchall(); db.close()
     d=open(game+'/config.bin','rb').read()
     if len(d)!=16*len(rows): raise ValueError('config.bin no coincide con la base de juegos')
-    return {f'{g}|{s}|{e}':list(struct.unpack_from('<4i',d,i*16)) for i,(g,s,e) in enumerate(rows)}
+    return [(f'{g}|{s}|{e}',list(struct.unpack_from('<4i',d,i*16))) for i,(g,s,e) in enumerate(rows)]
 def with_favs(games,folder,gone=()):
-    """The games with the marks of the card, and no others. gone: "game|suffix" of the added games removed."""
-    marked={k for k,cfg in read_favs(folder).items() if cfg[1]}
+    """The games with the marks of the card, and no others, its per-game settings and its recents (rcp_roms, when the
+    folder has it). gone: "game|suffix" of the added games removed."""
+    rows=card_rows(folder); cfgs=dict(rows)
     added={f"{r['game']}|{r['suffix']}":key(r) for r in games if 'base' in r}
-    marked={added.get(k.rsplit('|',1)[0],k) for k in marked}    # an added game: with whatever emulator it had then
+    now=lambda k:added.get(k.rsplit('|',1)[0],k)    # an added game: with whatever emulator it had then
+    marked={now(k) for k,cfg in cfgs.items() if cfg[1]}
     lost={k for k in marked-set(map(key,games)) if k.rsplit('|',1)[0] not in gone}
     if lost: raise ValueError(f'favoritos de la tarjeta que no están en la lista: {sorted(lost)}')
-    return [dict(r,fav=key(r) in marked) for r in games]
+    cfgs={now(k):cfg for k,cfg in cfgs.items()}
+    recents=None
+    if os.path.isfile(folder+'/rcp_roms'):
+        recents={}
+        for n in map(int,Path(folder,'rcp_roms').read_text().split()):
+            if 0<=n<len(rows): recents.setdefault(now(rows[n][0]),len(recents))
+    done=[]
+    for r in games:
+        k=key(r); r=dict(r,fav=k in marked)
+        if k in cfgs: r['cfg']=cfgs[k]; r['first']=cfgs[k][0]
+        if recents is not None:
+            r.pop('recent',None)
+            if k in recents: r['recent']=recents[k]
+        done.append(r)
+    return done
 def plain_names(games,catalog):
     """An added game (copy) gets a file name without spaces: the console starts games with a text command."""
     done=[]; used={(r['game'].lower(),r['suffix'].lower()) for r in catalog if not r.get('copy')}   # the card ignores the letter case
@@ -253,7 +273,7 @@ def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None):
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
-    cfg=b''.join(struct.pack('<4i',0,int(r['fav']),r['cfg'][2],r['cfg'][3]) for r in games)
+    cfg=b''.join(struct.pack('<4i',r.get('first',0),int(r['fav']),r['cfg'][2],r['cfg'][3]) for r in games)
     rec=sorted((r['recent'],i) for i,r in enumerate(games) if 'recent' in r)
     copied=[]
     for r in games:
