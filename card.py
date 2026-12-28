@@ -428,9 +428,9 @@ class Run:
             raise Stop('la tarjeta original ya no es igual a su imagen porque ya se escribió una vez con este script. '
                        'Es lo esperado y la tarjeta está bien. Para escribirla otra vez hay que cambiar el script.')
         if self.saves.mine:     # a journal is only made after the card matched, and macOS mounts a card left as 0x0C
-            raise Stop('la tarjeta original era igual a su imagen, pero la copia se cortó mientras guardaba y ya no lo es. '
-                       'Lo más probable es que la cambiara el Mac al volver a meterla: este script no escribió ningún '
-                       'archivo. Guarda este mensaje: para seguir hay que cambiar el script.')
+            raise Stop('la tarjeta original ya no es igual a su imagen. Lo era, pero la copia se cortó mientras guardaba. '
+                       'La cambió el Mac al volver a meterla, o la consola: este script no escribió ningún archivo. '
+                       'Guarda este mensaje: para seguir hay que cambiar el script.')
         raise Stop('la tarjeta original no es igual a su imagen pandora-sd.img. Guarda este mensaje y no la uses '
                    'en la consola hasta saber por qué.')
 
