@@ -4,6 +4,10 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 
 ## Unreleased
 
+- **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
+  it in the package. Arcade ones are marked to try. Not tried on the console yet.
+- **Favourites and categories:** `pandora.py` searches the games and saves favourites and categories for the next
+  build. (#21)
 - **Licence:** the code is now MIT.
 - **Docs:** a README for visitors, with two screens; the details moved to `docs/usage.md`.
 - **Removed:** the simulation of the Batocera screens.
