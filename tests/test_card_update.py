@@ -265,6 +265,28 @@ class Accepted(Update):
         self.assertFalse((self.saves()[-1] / 'card').exists())
         self.assert_ready(disk)
 
+    def test_after_a_factory_restore_the_writes_before_it_are_forgotten(self):
+        more = self.theme / 'dx.en.1280x720' / 'old.aus'
+        more.write_bytes(b'only in the package before the restore')
+        self.written()
+        more.unlink()
+        disk = self.original()      # put back to factory outside this script
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assert_ready(disk)
+
+    def test_after_a_restore_an_undone_write_is_the_factory_list_again(self):
+        self.written()
+        self.assertEqual(self.update(), 0, self.out)
+        disk = self.original()
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertFalse((self.saves()[-1] / 'card').exists())
+        self.assert_ready(disk)
+
     def test_another_volume_is_not_taken_for_the_card(self):
         disk = self.written()
         raw = disk['raw'].read_bytes()

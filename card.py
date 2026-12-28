@@ -158,6 +158,12 @@ def marks(config):
     return [mark for _, mark, _, _ in struct.iter_unpack('<4i', config)]
 
 
+def since_factory(written):
+    """The writes from the last one that found the card in factory state: it forgets the ones before."""
+    start = max((n for n, (_, journal) in enumerate(written) if journal.get('factory')), default=0)
+    return written[start:]
+
+
 def expected(written):
     """What the finished writes and undos left on the card: path -> hash, or None for a file that must not be there."""
     want = {}
@@ -506,14 +512,14 @@ class Run:
         if any(data is None or sha(data) != journal['package'][rel] for rel, data in package.items()):
             restore(self.disk)
             raise Stop(f'falta o está dañado el paquete guardado en {folder} y la tarjeta puede estar a medias: '
-                       'usa "undo".')
+                       'termínala con el paquete que usaste (sin --build) o usa "undo".')
         say('Termino con el paquete guardado. Lo que hayas marcado después queda para la próxima escritura.')
         return package
 
     def prepare_written(self, card):
         """A card written before, mounted read only: accepted by its files, or else by its image.
         Returns the mounted folder, the new save, its journal and the package."""
-        written = self.written()
+        written = since_factory(self.written())
         wrong = differences(card, expected(written))
         if wrong:
             self.disk.unmount()
@@ -525,6 +531,7 @@ class Run:
             if before is None or marks(read(card / 'config.bin')) != marks(before):
                 say('Aviso: la tarjeta tiene marcas de la consola sobre la lista de fábrica y se van a perder.')
         folder, journal = self.saves.new({})
+        journal['factory'] = factory
         if not factory:
             keep(folder / 'card', {rel: read(card / rel) for rel in (DB, *PLAYED)})
         package = self.build_package(None if factory else str(folder / 'card'))
@@ -672,6 +679,7 @@ class Run:
                     card, folder, journal, package = self.prepare_written(card)
                 else:
                     folder, journal = self.saves.new(package)
+                    journal['factory'] = args.card == 'original'    # it has just passed the image check
                 if args.build:
                     keep(folder / 'package', package)
                     if args.image is None:  # only the real card consumes them: see consume()

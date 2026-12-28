@@ -17,7 +17,7 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
   changes, the type byte included. The type byte is read as 0x83 in that hash, so a 0x0C left by a cut passes.
 - Original card written before (only with `--build`): same serial, size and table, and the files of the last write. The
   journals that reached `writing` are replayed in order: a finished one leaves its package, an undone one what it restored and
-  none of what it added. Each of those files must have that hash, except `config.bin` (16 bytes per game of the card's list)
+  none of what it added, starting at the last one that found the card in factory state. Each of those files must have that hash, except `config.bin` (16 bytes per game of the card's list)
   and `rcp_roms` (positions of that list), which the console rewrites. Else the image check decides, else it stops.
 - `--build` builds the package with `build.py`: with `games4000.db`, `config.bin` and `rcp_roms` of a written card, and with
   none of them while the card is on the factory list (equal to the image, or every write undone).
