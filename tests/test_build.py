@@ -97,10 +97,10 @@ class Fake(unittest.TestCase):
         for path in (os.path.expanduser('~/Documents/Pandora'), *paths):
             self.assertTrue(os.path.realpath(path).startswith(f'{self.temp}{os.sep}'), f'not a test folder: {path}')
 
-    def build(self, out, game=None, theme=None, catalog=CATALOG):
+    def build(self, out, game=None, theme=None, catalog=CATALOG, **more):
         game, theme = game or self.game, theme or self.theme
         self.assert_sandboxed(game, out, theme)
-        return build.build(str(game), str(out), catalog, theme=str(theme))
+        return build.build(str(game), str(out), catalog, theme=str(theme), **more)
 
     def assert_refused(self, message, out, **kwargs):
         before = snapshot(self.temp)
@@ -223,6 +223,127 @@ class Acceptance(Fake):
                     self.command_line(out)
                 self.assertEqual(snapshot(self.temp / 'home'), before)
                 self.assertFalse(self.out.exists())
+
+
+class CardFavourites(Fake):
+    """The favourites marked on the console replace those of the catalog."""
+    def marked(self, *names, games=CATALOG):
+        folder = self.temp / 'read'
+        card(folder, games)
+        rows = sorted(games, key=lambda r: r['id'])
+        (folder / 'config.bin').write_bytes(b''.join(struct.pack('<4i', 0, r['game'] in names, 7, 7) for r in rows))
+        return str(folder)
+
+    def read(self):
+        db = sqlite3.connect(self.out / 'games4000.db')
+        rows = db.execute('select game, extra_info from tbl_game order by id').fetchall()
+        db.close()
+        return rows, list(struct.iter_unpack('<4i', (self.out / 'config.bin').read_bytes()))
+
+    def test_they_replace_the_ones_of_the_catalog(self):
+        before = json.dumps(CATALOG)
+        result = self.build(self.out, favs=self.marked('alpha', 'zeta'))
+        rows, records = self.read()
+        self.assertEqual(result['favs'], 2)
+        self.assertEqual({name for (name, _), record in zip(rows, records) if record[1]}, {'alpha', 'zeta'})
+        self.assertEqual({name for name, extra in rows if extra == build.FAV}, {'alpha', 'zeta'})
+        self.assertNotIn((7, 7), {record[2:] for record in records}, 'only the marks are taken')
+        self.assertEqual(json.dumps(CATALOG), before)
+
+    def test_a_removed_favourite_goes_back_to_its_button(self):
+        catalog = [dict(r, extra=3) for r in CATALOG]
+        self.build(self.out, catalog=catalog, favs=self.marked('alpha'))
+        self.assertEqual(dict(self.read()[0]), {'alpha': build.FAV, 'bravo': 3, 'delta': 3, 'zeta': 3})
+
+    def test_no_marks_at_all_is_a_choice_too(self):
+        self.assertEqual(self.build(self.out, favs=self.marked())['favs'], 0)
+
+    def test_a_marked_game_that_is_not_listed_stops_before_writing(self):
+        folder = self.marked('mango', 'alpha')      # mango is hidden
+        self.assert_refused('mango', self.out, favs=folder)
+
+    def test_a_folder_with_a_hash_in_its_name_is_read_and_leaves_nothing_behind(self):
+        folder = self.temp / 'read#1%20'
+        os.rename(self.marked('alpha'), folder)
+        self.build(self.out, favs=str(folder))
+        self.assertEqual([name for (name, _), record in zip(*self.read()) if record[1]], ['alpha'])
+        self.assertFalse((self.temp / 'read').exists())
+
+    def test_an_empty_folder_name_is_not_taken_as_no_folder(self):
+        with self.assertRaises((OSError, sqlite3.Error)):
+            self.build(self.out, favs='')
+        self.assertFalse(self.out.exists())
+
+    def test_an_added_game_is_marked_by_its_new_name(self):
+        games = [dict(game(3, 'My Game'), copy=['extra/bravo.bin', 'roms/My Game.zip'])]
+        shutil.rmtree(self.game)
+        card(self.game, games)
+        self.build(self.out, catalog=games, favs=self.marked('MyGame', games=[game(3, 'MyGame')]))
+        self.assertEqual(self.read()[0], [('MyGame', build.FAV)])
+
+    def test_the_command_line_takes_the_folder_last(self):
+        folder, data = self.marked('bravo'), self.temp / 'data'
+        data.mkdir()
+        (data / 'catalog.json').write_text(json.dumps(CATALOG))
+        argv = [str(ROOT / 'build.py'), str(self.game), str(self.out), str(self.theme), folder]
+        self.assert_sandboxed(*argv[1:])
+        with mock.patch.dict(os.environ, {'PANDORA_DATA': str(data)}), mock.patch.object(sys, 'argv', argv), \
+                contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(argv[0], run_name='__main__')
+        rows, records = self.read()
+        self.assertEqual([name for (name, _), record in zip(rows, records) if record[1]], ['bravo'])
+
+
+class AddedGames(Fake):
+    """The console starts a game with a text command: a space in the file name of an added game breaks it."""
+    NAME = 'Super Game 2_ The World'
+    CATALOG = [dict(game(3, NAME), suffix='.gba', emu=10, copy=['extra/bravo.bin', f'romsmgba/{NAME}.gba']),
+               game(4, 'fire hawk')]
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.game)
+        card(self.game, self.CATALOG)
+
+    def test_the_file_and_its_row_get_the_same_name_without_spaces(self):
+        before = json.dumps(self.CATALOG)
+        self.build(self.out, catalog=self.CATALOG)
+        self.assertEqual(json.dumps(self.CATALOG), before)
+        self.assertEqual(self.CATALOG[0]['game'], self.NAME, 'the catalog given is not changed')
+        db = sqlite3.connect(self.out / 'games4000.db')
+        names = {name for name, in db.execute('select game from tbl_game')}
+        shown = {name for name, in db.execute('select name from tbl_en')}
+        db.close()
+        self.assertEqual(names, {'SuperGame2TheWorld', 'fire hawk'}, 'a factory game keeps the name of its file')
+        self.assertIn(self.NAME.title(), shown)
+        self.assertEqual((self.out / 'romsmgba' / 'SuperGame2TheWorld.gba').read_bytes(), b'rom')
+
+    def test_a_gba_game_gets_the_settings_file_the_factory_ones_have(self):
+        self.build(self.out, catalog=self.CATALOG)
+        self.assertEqual(sorted(p.name for p in (self.out / 'romsmgba').iterdir()),
+                         ['SuperGame2TheWorld.cfg', 'SuperGame2TheWorld.gba'])
+        self.assertIn('game_buffer_width = "256"\n', (self.out / 'romsmgba' / 'SuperGame2TheWorld.cfg').read_text())
+
+    def test_only_a_gba_game_gets_one(self):
+        shutil.rmtree(self.game)
+        card(self.game)
+        self.build(self.out)
+        self.assertEqual([p.name for p in (self.out / 'roms').iterdir()], ['bravo.bin'])
+
+    def test_two_added_games_with_the_same_plain_name_stop_before_writing(self):
+        catalog = [self.CATALOG[0], dict(self.CATALOG[0], id=4, game='Super Game 2: The World')]
+        shutil.rmtree(self.game)
+        card(self.game, catalog)
+        self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
+
+    def test_a_name_already_used_by_another_game_stops_before_writing(self):
+        for name in ('SuperGame2TheWorld', 'supergame2theworld'):       # the card ignores the letter case
+            for keep in (True, False):      # the file of a hidden game is on the card too
+                with self.subTest(name=name, keep=keep):
+                    catalog = [self.CATALOG[0], dict(self.CATALOG[1], game=name, suffix='.gba', emu=10, keep=keep)]
+                    shutil.rmtree(self.game)
+                    card(self.game, catalog)
+                    self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
 
 
 class Content(Fake):

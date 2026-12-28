@@ -1,6 +1,7 @@
 """Write the cleaned catalog, favourites and theme to a new or empty output folder. Never deletes ROMs.
 
-Usage: build.py GAME_DIR OUT_DIR THEME_DIR. catalog.json is read from PANDORA_DATA, else from next to this script."""
+Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
+this script. FAVOURITES_DIR has the games4000.db and config.bin read from the card: its marks replace the catalog's."""
 import json,re,struct,sqlite3,shutil,os,sys,time
 from pathlib import Path
 import classics
@@ -8,6 +9,7 @@ H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
 FAV,NONE=5,0   # extra_info 5 ("3d") is reused: its menu tile now reads "Favoritos"
 ROWFONT='OpenSans-Semibold.ttf'; ROWSIZE=25; ROWPX=385
 LANGS=('en','sp','cn','ko','tw')
+GBA_CFG='videoThreadEnable=1\ngame_buffer_width = "256"\ngame_buffer_height = "240"\naudio_sample=1\n'   # as DragonBallAdventureA.cfg
 key=lambda r:f"{r['game']}|{r['suffix']}|{r['emu']}"
 def balanced(s): return re.sub(r'\s*\([^)]*$','',s).strip() or s
 def searchkey(label,alt=(),limit=72):
@@ -63,11 +65,28 @@ def order(cat):
     return sorted(k,key=lambda r:(r.get('rank',0),re.sub(r'^(the|a|an) ','',r['label'].lower()).lstrip("'\"!¡¿ "),r['platform']))
 def read_favs(game):
     """Favourites marked on the console itself: config.bin is indexed by position, ordered by id."""
-    db=sqlite3.connect(f'file:{game}/games4000.db?mode=ro&immutable=1',uri=True)
+    db=sqlite3.connect(Path(game,'games4000.db').resolve().as_uri()+'?mode=ro&immutable=1',uri=True)   # as_uri: a "#" or "%" in the path
     rows=db.execute('select game,suffix,emu_type from tbl_game order by id').fetchall(); db.close()
     d=open(game+'/config.bin','rb').read()
     if len(d)!=16*len(rows): raise ValueError('config.bin no coincide con la base de juegos')
     return {f'{g}|{s}|{e}':list(struct.unpack_from('<4i',d,i*16)) for i,(g,s,e) in enumerate(rows)}
+def with_favs(games,folder):
+    """The games with the marks of the card, and no others."""
+    marked={k for k,cfg in read_favs(folder).items() if cfg[1]}
+    lost=marked-set(map(key,games))
+    if lost: raise ValueError(f'favoritos de la tarjeta que no están en la lista: {sorted(lost)}')
+    return [dict(r,fav=key(r) in marked) for r in games]
+def plain_names(games,catalog):
+    """An added game (copy) gets a file name without spaces: the console starts games with a text command."""
+    done=[]; used={(r['game'].lower(),r['suffix'].lower()) for r in catalog if not r.get('copy')}   # the card ignores the letter case
+    for r in games:
+        if r.get('copy'):
+            s,d=r['copy']; name=re.sub('[^A-Za-z0-9]','',r['game'])
+            if (name.lower(),r['suffix'].lower()) in used: raise ValueError(f'dos juegos con el mismo archivo: {name}')
+            used.add((name.lower(),r['suffix'].lower()))
+            r=dict(r,game=name,copy=[s,f'{os.path.dirname(d)}/{name}{os.path.splitext(d)[1]}'])
+        done.append(r)
+    return done
 def write_db(src,dst,games,font):
     shutil.copyfile(src,dst); db=sqlite3.connect(dst); c=db.cursor()
     cols=[x[1] for x in c.execute('pragma table_info(tbl_game)')]
@@ -105,8 +124,9 @@ def check_ids(game,games):
     names=dict(db.execute('select id,game from tbl_game')); db.close()
     for r in games:
         if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
-def build(game,out,catalog,theme):
-    """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720."""
+def build(game,out,catalog,theme,favs=None):
+    """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over dx.en.1280x720.
+    favs: folder with the DB and config.bin read from the card."""
     out=check_out(game,out)
     if not os.path.isfile(theme+'/info.json'): raise ValueError(f'falta el tema o su info.json: {theme}')
     games=order(classics.apply(catalog)); check_ids(game,games)
@@ -114,6 +134,8 @@ def build(game,out,catalog,theme):
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
         if os.path.isabs(d) or '..' in d.split('/'): raise ValueError(f'destino de copia fuera de la salida: {d}')
+    games=plain_names(games,catalog)
+    if favs is not None: games=with_favs(games,favs)
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
@@ -124,6 +146,7 @@ def build(game,out,catalog,theme):
         if r.get('copy'):
             s,d=r['copy']; s=s if os.path.isabs(s) else game+'/'+s
             if not os.path.exists(out+'/'+d): os.makedirs(os.path.dirname(out+'/'+d),exist_ok=True); shutil.copyfile(s,out+'/'+d); copied.append(d)
+            if d.endswith('.gba'): Path(out,d).with_suffix('.cfg').write_text(GBA_CFG)
     shutil.copytree(theme,out+'/dx.en.1280x720',dirs_exist_ok=True,copy_function=shutil.copyfile)
     for n,b in(('config.bin',cfg),('rcp_roms',''.join(f'{i}\n' for _,i in rec).encode())):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
@@ -133,4 +156,4 @@ def backup(game,root=H+'/backups'):
     d=f"{root}/{time.strftime('%Y%m%d-%H%M%S')}"; os.makedirs(d)
     for f in('games4000.db','config.bin','rcp_roms','configknl.bin','gameenv.bin','bi.bin','lang'): shutil.copyfile(f'{game}/{f}',f'{d}/{f}')
     shutil.copytree(game+'/dx.en.1280x720',d+'/dx.en.1280x720',copy_function=shutil.copyfile); return d
-if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),sys.argv[3]))
+if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5]))
