@@ -22,4 +22,4 @@ added GBA game did not start on the console, while a factory GBA game did.
 
 ## Notes
 - A favourite in Deportes leaves that button while it is a favourite: both use `extra_info` (decision 003). It stays in Otros.
-- Still to be confirmed on the console: that the added GBA game starts.
+- Checked on the console on 2026-12-28, with the test card: the added GBA game starts and Favoritos shows the 23 games.
