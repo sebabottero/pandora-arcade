@@ -80,9 +80,11 @@ class Fake(unittest.TestCase):
         self.game = self.temp / 'clone'
         card(self.game)
         self.theme = self.temp / 'theme'
-        (self.theme / 'aus').mkdir(parents=True)
-        (self.theme / 'info.json').write_text('{}')
-        (self.theme / 'aus' / 'main.aus').write_bytes(b'art')
+        for language in build.LANGS:
+            folder = self.theme / f'dx.{language}.1280x720'
+            (folder / 'aus').mkdir(parents=True)
+            (folder / 'info.json').write_text('{}')
+            (folder / 'aus' / 'main.aus').write_bytes(b'art')
         self.out = self.temp / 'out'
         # the fake catalog has none of the listed classics: tests/test_classics.py covers the lists
         for patch in (mock.patch.dict(os.environ, {'HOME': str(self.home)}), mock.patch.dict(sys.modules, {'PIL': PIL}),
@@ -155,8 +157,27 @@ class Output(Fake):
         self.assert_refused('tema', self.out, theme=self.temp / 'no-such-theme')
 
     def test_a_theme_without_info_json_stops_before_writing(self):
-        (self.theme / 'info.json').unlink()
-        self.assert_refused('tema', self.out)
+        for language in build.LANGS:
+            info = self.theme / f'dx.{language}.1280x720' / 'info.json'
+            with self.subTest(language):
+                info.unlink()
+                self.assert_refused('tema', self.out)
+                info.write_text('{}')
+
+    def test_criterion_4_each_language_folder_of_the_theme_goes_to_its_own_folder(self):
+        for language in build.LANGS:
+            (self.theme / f'dx.{language}.1280x720' / 'aus' / 'main.aus').write_bytes(language.encode())
+        self.build(self.out)
+        self.assertEqual({p.parent.parent.name: p.read_bytes() for p in self.out.glob('dx.*/aus/main.aus')},
+                         {f'dx.{language}.1280x720': language.encode() for language in build.LANGS})
+
+    def test_criterion_4_a_theme_that_lacks_a_language_folder_stops_before_writing(self):
+        for language in build.LANGS:
+            folder, away = self.theme / f'dx.{language}.1280x720', self.temp / 'away'
+            with self.subTest(language):
+                folder.rename(away)
+                self.assert_refused('tema', self.out)
+                away.rename(folder)
 
     def run_script(self, script, data):
         """The command line, as the user runs it."""
@@ -541,6 +562,14 @@ class Guard(Fake):
 
     def test_a_relative_path(self):
         self.assert_refused(self.PROTECTED, 'home/Documents/Pandora/new')
+
+    def test_inside_any_of_the_five_language_folders_of_the_original(self):
+        for language in build.LANGS:
+            folder = self.original / 'GAME' / f'dx.{language}.1280x720'
+            folder.mkdir()
+            with self.subTest(language):
+                self.assert_refused(self.PROTECTED, folder)     # empty: only the guard can refuse it
+                self.assert_refused(self.PROTECTED, folder / 'new')
 
     def test_through_a_symlink(self):
         (self.temp / 'link').symlink_to(self.original)

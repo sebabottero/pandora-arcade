@@ -1,4 +1,4 @@
-# 009 · Games added by the owner are kept apart, and join the catalog in each build
+# 010 · Games added by the owner are kept apart, and join the catalog in each build
 
 Date: 2026-12-28 · Status: accepted
 

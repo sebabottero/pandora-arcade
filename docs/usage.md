@@ -18,13 +18,20 @@ python3 catalog.py <GAME folder> <review.md>                     # review marks:
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
 python3 pandora.py find MARIO                                    # search, change and add games for build.py: see below
-python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs Pillow and ffmpeg
+python3 preview.py <GAME folder> <output prefix> MARIO <theme folder> [language]   # needs Pillow and ffmpeg
 python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
-It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, if `changes.json` is damaged or names a game that is missing, hidden or another one, if an added game has a problem (see below), or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder lacks the `info.json` of a language, if the catalog asks to copy a file to an absolute path or one with `..`, if `changes.json` is damaged or names a game that is missing, hidden or another one, if an added game has a problem (see below), or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
 `theme.py` checks its output folder in the same way.
+
+### Theme languages
+
+The console has one `dx.<language>.1280x720` folder per language: `en`, `sp`, `cn`, `ko` and `tw`. `theme.py` writes the
+five of them and `build.py` copies each to its own. The theme's texts are Spanish in `sp` and English in the other four.
+`preview.py` takes the language as its last argument (default `en`); an empty theme folder (`""`) shows the card's own theme.
+See `decisions/009-theme-languages.md`.
 
 ## Data folder
 
@@ -99,17 +106,18 @@ python3 pandora.py remove 100000                     # an added game, by id or n
   `<GAME folder>`, or the game no longer fits the catalog. The message names the game and, when it helps, the `remove` command.
 - **`remove` does not delete from a card:** a file already copied there stays, unused.
 
-See `decisions/009-added-games.md`.
+See `decisions/010-added-games.md`.
 
 ### Category buttons
 
-`build.py` puts each game under one button with `classics.py`: Arcade, Naves, Peleas, Beat 'em up and Deportes are lists
-of catalog ids, and Otros holds the rest (and Deportes too). `theme.py` draws the buttons with the PNG files in `icons/`
+`build.py` puts each game under one button with `classics.py`: Arcade, Shooters, Fighting, Beat 'em up and Sports are lists
+of catalog ids, and Others holds the rest (and Sports too). `theme.py` draws the buttons with the PNG files in `icons/`
 (Fluent Emoji, MIT): `joystick`, `rocket`, `martial_arts_uniform`, `boxing_glove`, `trophy` and `package`.
+`pandora.py cat` takes the Spanish names: Naves (Shooters), Peleas (Fighting), Deportes (Sports) and Otros (Others).
 See `decisions/004-repeats-and-categories.md`.
 
-Each button, Otros and the main list start with the most popular games, by the one ranking in `classics.py` (most played
-in Argentina and Spain in the 80s and 90s); the rest of Otros follows A-Z. See `decisions/005-popularity-order.md`.
+Each button, Others and the main list start with the most popular games, by the one ranking in `classics.py` (most played
+in Argentina and Spain in the 80s and 90s); the rest of Others follows A-Z. See `decisions/005-popularity-order.md`.
 
 ### Repeated games
 
