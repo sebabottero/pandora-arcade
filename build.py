@@ -1,7 +1,9 @@
 """Write the cleaned catalog, favourites and theme to a new or empty output folder. Never deletes ROMs.
 
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
-this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has the games4000.db and config.bin read from the card: its marks replace the catalog's."""
+this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has
+the games4000.db and config.bin read from the card: its marks replace the catalog's.
+The changes saved by pandora.py (changes.json, next to catalog.json) win over both."""
 import json,re,struct,sqlite3,shutil,os,sys
 from pathlib import Path
 import classics
@@ -87,6 +89,41 @@ def plain_names(games,catalog):
             r=dict(r,game=name,copy=[s,f'{os.path.dirname(d)}/{name}{os.path.splitext(d)[1]}'])
         done.append(r)
     return done
+def buttons():
+    """Button name -> (game_type, extra_info)."""
+    return {**{name:(cat,extra) for name,(cat,extra,_) in classics.LISTS.items()},'Otros':(classics.OTHERS,0)}
+def read_changes(path):
+    """{catalog id as text: {'game': its name in the catalog, 'fav': bool, 'cat': button name}}, with fav, cat or both.
+    No file is no changes; anything else that is not exactly that stops, as a guess would lose or invent a change."""
+    def once(pairs):
+        if len(dict(pairs))!=len(pairs): raise ValueError('una clave está repetida')
+        return dict(pairs)
+    try:
+        with open(path,encoding='utf8') as f: changes=json.load(f,object_pairs_hook=once)
+        if type(changes) is not dict: raise ValueError('no es un objeto')
+        for i,c in changes.items():
+            if not(re.fullmatch('0|[1-9][0-9]*',i) and type(c) is dict and type(c.get('game')) is str and {'game'}<set(c)<={'game','fav','cat'}
+                    and type(c.get('fav',True)) is bool and ('cat' not in c or type(c['cat']) is str and c['cat'] in buttons())):
+                raise ValueError(f'el cambio {i!r} no es válido: {c!r}')
+    except FileNotFoundError: return {}
+    except ValueError as e: raise ValueError(f'{path} está dañado: {e}') from e
+    return changes
+def stale(catalog,changes):
+    """What is wrong with each saved change whose game is not in the catalog, is hidden or is now another one."""
+    rows={str(r['id']):r for r in catalog}; bad=[]
+    for i,c in changes.items():
+        r=rows.get(i)
+        why='no está en el catálogo' if not r else f"ahora es {r['game']!r}" if r['game']!=c['game'] else '' if r['keep'] else 'está oculto'
+        if why: bad.append(f"changes.json: el juego {i} {c['game']!r} {why}; para seguir, borrá la entrada {i!r} de ese archivo")
+    return bad
+def with_changes(games,changes):
+    """The games with the saved changes, by id: an added game no longer has its catalog name here."""
+    done=[]
+    for r in games:
+        c=changes.get(str(r['id']),{}); r=dict(r,fav=c.get('fav',r['fav']))
+        if 'cat' in c: r['cat'],r['extra']=buttons()[c['cat']]
+        done.append(r)
+    return done
 def write_db(src,dst,games,font):
     shutil.copyfile(src,dst); db=sqlite3.connect(dst); c=db.cursor()
     cols=[x[1] for x in c.execute('pragma table_info(tbl_game)')]
@@ -125,9 +162,9 @@ def check_ids(game,games):
     names=dict(db.execute('select id,game from tbl_game')); db.close()
     for r in games:
         if names.get(r['id'])!=r['game']: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {r['id']} {r['game']!r}")
-def build(game,out,catalog,theme,favs=None):
+def build(game,out,catalog,theme,favs=None,changes=None):
     """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over each dx.<language>.1280x720.
-    favs: folder with the DB and config.bin read from the card."""
+    favs: folder with the DB and config.bin read from the card. changes: from read_changes()."""
     out=check_out(game,out)
     folders=[f'dx.{l}.1280x720' for l in LANGS]
     for folder in folders:
@@ -137,8 +174,10 @@ def build(game,out,catalog,theme,favs=None):
         d=r['copy'][1] if r.get('copy') else ''
         # no "..", not even one that comes back: the folders on the way are created, and may be elsewhere
         if os.path.isabs(d) or '..' in d.split('/'): raise ValueError(f'destino de copia fuera de la salida: {d}')
+    if bad:=stale(catalog,changes or {}): raise ValueError('\n'.join(bad))
     games=plain_names(games,catalog)
     if favs is not None: games=with_favs(games,favs)
+    games=with_changes(games,changes or {})   # last: classics.apply sets every category and with_favs every mark
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
@@ -155,4 +194,4 @@ def build(game,out,catalog,theme,favs=None):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')
     return dict(games=len(games),favs=sum(r['fav'] for r in games),copied=copied)
-if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5]))
+if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5],changes=read_changes(H+'/changes.json')))
