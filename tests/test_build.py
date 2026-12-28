@@ -309,6 +309,7 @@ class AddedGames(Fake):
         before = json.dumps(self.CATALOG)
         self.build(self.out, catalog=self.CATALOG)
         self.assertEqual(json.dumps(self.CATALOG), before)
+        self.assertEqual(self.CATALOG[0]['game'], self.NAME, 'the catalog given is not changed')
         db = sqlite3.connect(self.out / 'games4000.db')
         names = {name for name, in db.execute('select game from tbl_game')}
         shown = {name for name, in db.execute('select name from tbl_en')}
@@ -328,6 +329,12 @@ class AddedGames(Fake):
         card(self.game)
         self.build(self.out)
         self.assertEqual([p.name for p in (self.out / 'roms').iterdir()], ['bravo.bin'])
+
+    def test_two_added_games_with_the_same_plain_name_stop_before_writing(self):
+        catalog = [self.CATALOG[0], dict(self.CATALOG[0], id=4, game='Super Game 2: The World')]
+        shutil.rmtree(self.game)
+        card(self.game, catalog)
+        self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
 
     def test_a_name_already_used_by_another_game_stops_before_writing(self):
         for name in ('SuperGame2TheWorld', 'supergame2theworld'):       # the card ignores the letter case
