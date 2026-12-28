@@ -133,7 +133,7 @@ def apply_repeats(R):
 def main(G,review=None):
     H=os.environ.get('PANDORA_DATA') or os.path.dirname(os.path.abspath(__file__))
     R=json.load(open(H+'/identified.json')); cfg=open(G+'/config.bin','rb').read()
-    assert len(cfg)==16*len(R),'config.bin does not match the DB: use the original backup'
+    if len(cfg)!=16*len(R): raise ValueError('config.bin does not match the DB: use the original backup')
     for r in R: r['cfg']=list(struct.unpack_from('<4i',cfg,r['pos']*16)); r['fav']=r['cfg'][1]==1
     rec=[int(x) for x in open(G+'/rcp_roms') if x.strip()]
     for n,i in enumerate(rec): R[i]['recent']=n
@@ -154,7 +154,7 @@ def main(G,review=None):
     # arcade sets with different parents but the same clean title are one game too
     def score(r):
         t=r.get('title') or ''
-        return (r['fav'])*1000+(bool(r['files']))*300+('title' in r)*60+(not r['hack'])*50+(r.get('parent')==r['game'])*30+('recent' in r)*25+(r['extra'] in(0,1,5))*8+region(t)-(r['extra'] in(2,6))*20+(r['charge'] if 'charge' in r else 0)-r['pos']/1e5
+        return (r['fav'])*1000+(bool(r['files']))*300+('title' in r)*60+(not r['hack'])*50+(r.get('parent')==r['game'])*30+('recent' in r)*25+(r['extra'] in(0,1,5))*8+region(t)-(r['extra'] in(2,6))*20-r['pos']/1e5
     merged={}
     for k,v in fam.items():
         b=max(v,key=score); merged.setdefault((k[0],same(k[0],norm(b.get('title') or b['name'])) or k[1]),[]).extend(v)
