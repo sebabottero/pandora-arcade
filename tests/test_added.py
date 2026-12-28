@@ -239,7 +239,7 @@ class Arcade(Added):
         self.ok('add', path)
         folder = self.read_from_card('newset')
         self.ok('add', path, '--emu', '51')
-        self.assertEqual(self.built(folder)['newset']['cfg'][1], 1)
+        self.assertEqual(self.built(folder)['newset']['cfg'], (0, 1, 0, 0))     # the settings of the card too
         self.assertIn('★', self.ok('find', 'newset', '--favs', folder))
         self.ok('remove', 'newset')
         self.assertNotIn('newset', self.built(folder))

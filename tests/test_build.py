@@ -348,6 +348,11 @@ class CardSettings(Fake):
         self.build(self.out, favs=self.read_card(rows, recents=[2, 1, 0, 2]))
         self.assertEqual(self.built()[1], ['delta', 'zeta'])
 
+    def test_a_recent_position_that_the_card_does_not_have_is_dropped(self):
+        rows = [(name, 0, 0, 1, 1) for name in ('zeta', 'alpha')]
+        self.build(self.out, favs=self.read_card(rows, recents=[8, 1, -1]))
+        self.assertEqual(self.built()[1], ['alpha'])
+
     def test_no_recents_on_the_card_is_none_in_the_package(self):
         self.build(self.out, favs=self.read_card([('zeta', 0, 0, 1, 1)], recents=[]))
         self.assertEqual(self.built()[1], [])

@@ -1,11 +1,19 @@
-"""Copy a package built by build.py to the console's microSD, or take it back. macOS only (diskutil).
+"""Copy a package built by build.py to the console's microSD, build and copy a new one, or take it back. macOS only.
 
 Usage: sudo PANDORA_DATA=<data folder> python3 card.py write --card test|original PACKAGE [--from FOLDER]
+       sudo PANDORA_DATA=<data folder> python3 card.py write --card original --build GAME THEME
        sudo PANDORA_DATA=<data folder> python3 card.py undo --card test|original
+--build makes the package with what is on the card: its favourites, recent games and settings, plus what pandora.py saved.
+GAME is the factory copy (only read) and THEME the theme folder; it needs Pillow.
 --image diskN rehearses on an attached disk image, without sudo. --from (test card only) is the package on the card now.
 What is replaced is saved first under PANDORA_DATA/copias-tarjeta/. Rules: docs/decisions/006-card-script.md."""
-import argparse, contextlib, fcntl, hashlib, json, os, plistlib, re, shutil, signal, sqlite3, struct, subprocess, sys, time
+import argparse, contextlib, fcntl, hashlib, json, os, plistlib, re, shutil, signal, sqlite3, struct, subprocess, sys
+import tempfile, time
 from pathlib import Path
+
+if __name__ == '__main__':
+    sys.dont_write_bytecode = True      # under sudo, the compiled modules would belong to root
+import build, pandora
 
 SIZES = {'test': 63_864_569_856, 'original': 31_299_993_600}
 # Both from pandora-sd.img, the image of the original card: the whole disk and its first sector (the partition table).
@@ -17,6 +25,8 @@ PARTITION = 434176 * 512
 TMP = '.cardtmp'
 DB = 'games4000.db'
 REQUIRED = (DB, 'config.bin', 'rcp_roms', 'dx.en.1280x720/info.json')
+# The console rewrites these two while playing: on a written card only their shape is checked.
+PLAYED = ('config.bin', 'rcp_roms')
 
 
 class Stop(Exception):
@@ -135,6 +145,48 @@ def half(data, *whole):
     return any(w is not None and len(data) <= len(w) and w.startswith(start) for w in whole)
 
 
+def count_games(path):
+    db = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
+    try:
+        return db.execute('select count(*) from tbl_game').fetchone()[0]
+    finally:
+        db.close()
+
+
+def marks(config):
+    """The favourite mark is the second number of each 16-byte record."""
+    return [mark for _, mark, _, _ in struct.iter_unpack('<4i', config)]
+
+
+def expected(written):
+    """What the finished writes and undos left on the card: path -> hash, or None for a file that must not be there."""
+    want = {}
+    for _, journal in written:
+        if journal['state'] == 'undone':
+            want.update(journal['replaced'])
+            want.update(dict.fromkeys(journal['added']))
+        else:
+            want.update(journal['package'])
+    return want
+
+
+def differences(card, want):
+    """The files that are not as the last write left them."""
+    wrong = []
+    for rel, wanted in want.items():
+        data = read(card / rel)
+        if rel not in PLAYED and wanted != (None if data is None else sha(data)):
+            wrong.append(rel)
+    if DB not in wrong:     # without the right game list the shapes cannot be told
+        rows = count_games(card / DB)
+        if len(read(card / 'config.bin') or b'') != 16 * rows:
+            wrong.append('config.bin')
+        recents = read(card / 'rcp_roms')
+        if recents is None or not all(n.isdigit() and int(n) < rows for n in recents.split()):
+            wrong.append('rcp_roms')
+    return sorted(wrong)
+
+
 def load_package(folder):
     """{relative path: content}. Refuses a folder that is not a whole build.py output."""
     root = Path(folder)
@@ -153,11 +205,7 @@ def load_package(folder):
     for rel in REQUIRED:
         if rel not in files:
             raise Stop(f'a {folder} le falta {rel}: no es un paquete completo')
-    db = sqlite3.connect((root / DB).resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
-    try:
-        rows = db.execute('select count(*) from tbl_game').fetchone()[0]
-    finally:
-        db.close()
+    rows = count_games(root / DB)
     if len(files['config.bin']) != 16 * rows:
         raise Stop(f'config.bin de {folder} no tiene una fila por juego ({rows} juegos)')
     return files
@@ -303,8 +351,6 @@ def check_from(card, source, package):
                        'para volver a lo anterior usa "undo".')
         raise Stop('la lista de juegos de la tarjeta no es la del paquete de --from')
     config = read(card / 'config.bin') or b''
-    # the favourite mark is the second number of each 16-byte record
-    marks = lambda data: [mark for _, mark, _, _ in struct.iter_unpack('<4i', data)]
     if len(config) != len(source['config.bin']) or marks(config) != marks(source['config.bin']):
         raise Stop('los favoritos de la tarjeta no son los de --from: marcaste o quitaste alguno en la consola. '
                    'Construye el paquete otra vez con esos favoritos.')
@@ -312,6 +358,26 @@ def check_from(card, source, package):
         say('Aviso: los recientes de la tarjeta son distintos y se van a reemplazar.')
     if config != source['config.bin']:
         say('Aviso: hay otros ajustes de juegos distintos en la tarjeta (config.bin) y se van a reemplazar.')
+
+
+def keep(folder, files):
+    """A copy next to the journal, read back."""
+    for rel, data in sorted(files.items()):
+        store(folder / rel, data)
+        if read(folder / rel) != data:
+            raise Stop(f'no pude guardar {rel}')
+
+
+def save_changes(path, changes):
+    """changes.json, synced, still the owner's under sudo."""
+    owner = (path if path.exists() else path.parent).stat()
+    new = path.with_name(path.name + '.new')
+    new.touch()
+    if os.geteuid() == 0:   # before the rename: a cut must not leave a file of root that pandora.py cannot write
+        os.chown(new, owner.st_uid, owner.st_gid)
+    write_synced(new, (json.dumps(changes, ensure_ascii=False, indent=1) + '\n').encode())
+    os.replace(new, path)
+    fsync_folder(path.parent)
 
 
 def save_card(card, folder, journal, package):
@@ -399,6 +465,111 @@ class Run:
             raise Stop(f'no existe la carpeta de datos: {data}')
         self.root = Path(data, 'copias-tarjeta')
 
+    def check_build(self):
+        """Everything build.py needs, read before the disk is touched."""
+        game, theme = self.args.build
+        data = self.root.parent
+        for language in build.LANGS:
+            info = Path(theme, f'dx.{language}.1280x720', 'info.json')
+            if not info.is_file():
+                raise Stop(f'al tema le falta {info}')
+        if not os.path.isfile(f'{game}/{DB}'):
+            raise Stop(f'{game} no tiene {DB}')
+        try:
+            build.load_font(game)
+            with pandora.locked(data):
+                self.inputs = dict(catalog=json.loads((data / 'catalog.json').read_text(encoding='utf8')),
+                                   changes=build.read_changes(data / 'changes.json'),
+                                   added=build.read_added(data / 'added.json'), copies=str(data / 'added'))
+        except ImportError as e:
+            raise Stop('a este Python le falta Pillow: ejecuta card.py con el que lo tiene') from e
+        except (OSError, ValueError) as e:
+            raise Stop(f'no puedo construir el paquete: {e}') from e
+
+    def build_package(self, favs=None):
+        """favs: the folder with the files read from the card. None: the card is still the factory's."""
+        game, theme = self.args.build
+        say('Construyendo el paquete...')
+        with tempfile.TemporaryDirectory() as out:
+            try:
+                build.build(game, out, theme=theme, favs=favs, **self.inputs)
+            except (OSError, ValueError, sqlite3.Error) as e:
+                raise Stop(f'no puedo construir el paquete: {e}') from e
+            return load_package(out)
+
+    def saved_package(self, folder, journal):
+        """The package of a --build that was cut, never built again: the card is half way to that one."""
+        if journal['state'] == 'undoing':
+            restore(self.disk)
+            raise Stop('hay un "undo" sin terminar y la tarjeta puede estar a medias: ejecuta "undo".')
+        package = {rel: read(folder / 'package' / rel) for rel in journal['package']}
+        if any(data is None or sha(data) != journal['package'][rel] for rel, data in package.items()):
+            restore(self.disk)
+            raise Stop(f'falta o está dañado el paquete guardado en {folder} y la tarjeta puede estar a medias: '
+                       'usa "undo".')
+        say('Termino con el paquete guardado. Lo que hayas marcado después queda para la próxima escritura.')
+        return package
+
+    def prepare_written(self, card):
+        """A card written before, mounted read only: accepted by its files, or else by its image.
+        Returns the mounted folder, the new save, its journal and the package."""
+        written = self.written()
+        wrong = differences(card, expected(written))
+        if wrong:
+            self.disk.unmount()
+            self.check_original(wrong)      # a card put back to factory
+            card = mount(self.disk, read_only=True)
+        factory = bool(wrong) or all(j['state'] == 'undone' for _, j in written)
+        if factory and not wrong:   # the factory list again: its marks do not fit the catalog
+            before = read(written[0][0] / 'files' / 'config.bin')
+            if before is None or marks(read(card / 'config.bin')) != marks(before):
+                say('Aviso: la tarjeta tiene marcas de la consola sobre la lista de fábrica y se van a perder.')
+        folder, journal = self.saves.new({})
+        if not factory:
+            keep(folder / 'card', {rel: read(card / rel) for rel in (DB, *PLAYED)})
+        package = self.build_package(None if factory else str(folder / 'card'))
+        journal['package'] = {rel: sha(data) for rel, data in package.items()}
+        return card, folder, journal, package
+
+    def consume(self, journal):
+        """The favourites that are now on the card stop counting, unless changed since."""
+        if not journal.get('favs'):
+            return
+        path = self.root.parent / 'changes.json'
+        with pandora.locked(self.root.parent):
+            changes, done = build.read_changes(path), False
+            for i, wrote in journal['favs'].items():
+                now = changes.get(i)
+                if now and now.get('fav') == wrote['fav'] and now['game'] == wrote['game']:
+                    del now['fav']
+                    if set(now) == {'game'}:
+                        del changes[i]
+                    done = True
+            if done:
+                save_changes(path, changes)
+
+    def put_back(self, journal):
+        """An undone write: its favourites count again, unless there is a newer value or the game is gone."""
+        if not journal.get('favs'):
+            return
+        data, skipped = self.root.parent, []
+        with pandora.locked(data):
+            rows = json.loads((data / 'catalog.json').read_text(encoding='utf8'))
+            rows += [build.added_row(g) for g in build.read_added(data / 'added.json')['games']]
+            changes, done = build.read_changes(data / 'changes.json'), False
+            for i, wrote in journal['favs'].items():
+                now = changes.get(i, {})
+                if build.stale(rows, {i: wrote}) or now.get('game', wrote['game']) != wrote['game']:
+                    skipped.append(f"{wrote['game']} (ya no está)")
+                elif 'fav' not in now:
+                    changes[i], done = {**now, **wrote}, True
+                elif now['fav'] != wrote['fav']:
+                    skipped.append(f"{wrote['game']} (tiene un cambio más nuevo)")
+            if done:
+                save_changes(data / 'changes.json', changes)
+        if skipped:
+            say(f"No volví a guardar estos favoritos: {', '.join(skipped)}.")
+
     def connect(self):
         self.disk = Disk(find(self.args.card, self.args.image))
         table(self.disk)
@@ -413,7 +584,7 @@ class Run:
         """The journals of this card that reached "writing", oldest first. The others never changed a file."""
         return [(folder, j) for folder, j in self.saves.mine if 'replaced' in j]
 
-    def check_original(self):
+    def check_original(self, wrong=()):
         """The whole card against the image, before anything changes. A cut may have left 0x0C: read as 0x83."""
         say('Leyendo toda la tarjeta para compararla con su imagen (varios minutos)...')
         whole, first = hashlib.sha256(), True
@@ -424,9 +595,13 @@ class Run:
         if whole.hexdigest() == ORIGINAL_SHA256:
             return
         restore(self.disk)      # changes nothing unless a cut left 0x0C
+        if wrong:
+            raise Stop(f"la tarjeta no tiene lo que dejó la última escritura (cambió: {', '.join(wrong)}) y tampoco es "
+                       'igual a su imagen. Guarda este mensaje.')
         if self.written():
             raise Stop('la tarjeta original ya no es igual a su imagen porque ya se escribió una vez con este script. '
-                       'Es lo esperado y la tarjeta está bien. Para escribirla otra vez hay que cambiar el script.')
+                       'Es lo esperado y la tarjeta está bien. Para escribirla otra vez usa --build GAME THEME '
+                       'en vez del paquete.')
         if self.saves.mine:     # a journal is only made after the card matched, and macOS mounts a card left as 0x0C
             raise Stop('la tarjeta original ya no es igual a su imagen. Lo era, pero la copia se cortó mientras guardaba. '
                        'La cambió el Mac al volver a meterla, o la consola: este script no escribió ningún archivo. '
@@ -445,15 +620,28 @@ class Run:
         args = self.args
         if args.source and args.card != 'test':
             raise Stop('--from es solo para la tarjeta de prueba')
-        package = load_package(args.package)
-        source = load_package(args.source) if args.source else None
+        if args.build and args.package:
+            raise Stop('pon el paquete o --build, no los dos')
+        if not args.build and not args.package:
+            raise Stop('falta el paquete (o --build GAME THEME)')
+        package = source = None
+        if args.build:
+            if args.card != 'original':
+                raise Stop('--build es solo para la tarjeta original')
+            self.check_build()
+        else:
+            package = load_package(args.package)
+            source = load_package(args.source) if args.source else None
         self.connect()
         for folder, journal in self.saves.mine:
             if journal['state'] == 'saving':    # no file was written: start again, with every check
                 self.saves.set(folder, journal, 'cancelled')
         unfinished = [(f, j) for f, j in self.saves.mine if j['state'] in ('writing', 'undoing')]
         folder, journal = unfinished[-1] if unfinished else (None, None)
+        by_files = False    # a written original card is checked inside, by its files
         if journal:
+            if args.build:
+                package = self.saved_package(folder, journal)
             self.half_done = True
             if journal['package'] != {rel: sha(data) for rel, data in package.items()}:
                 restore(self.disk)
@@ -461,7 +649,11 @@ class Run:
             check_save(folder, journal)
             say('Sigo la copia que quedó sin terminar.')
         elif args.card == 'original':
-            self.check_original()
+            by_files = bool(args.build and self.written())
+            if not by_files:
+                self.check_original()
+                if args.build:
+                    package = self.build_package()
         elif not source:
             restore(self.disk)
             raise Stop('para la tarjeta de prueba hace falta --from con el paquete que tiene ahora')
@@ -476,7 +668,15 @@ class Run:
                 card = mount(self.disk, read_only=True)
                 if args.card == 'test':
                     check_from(card, source, package)
-                folder, journal = self.saves.new(package)
+                if by_files:
+                    card, folder, journal, package = self.prepare_written(card)
+                else:
+                    folder, journal = self.saves.new(package)
+                if args.build:
+                    keep(folder / 'package', package)
+                    if args.image is None:  # only the real card consumes them: see consume()
+                        journal['favs'] = {i: {'game': c['game'], 'fav': c['fav']}
+                                           for i, c in self.inputs['changes'].items() if 'fav' in c}
                 say('Guardando lo que hay en la tarjeta...')
                 save_card(card, folder, journal, package)
                 check_space(card, package)
@@ -490,6 +690,7 @@ class Run:
             tidy(card, package)
             say('Comprobando...')
             compare(self.disk, journal['package'])
+        self.consume(journal)
         self.finish(folder, journal, 'done')
         say(f'LISTO: escribí y comprobé {len(package)} archivos. Saca la tarjeta y pruébala en la consola.\n'
             f'Lo que había está en {folder}')
@@ -534,6 +735,7 @@ class Run:
                     os.rmdir(card / rel)
             say('Comprobando...')
             compare(self.disk, replaced, [rel for rel in added if rel not in kept])
+        self.put_back(journal)
         self.finish(folder, journal, 'undone')
         if changed:
             say(f"Eran distintos (cambiados en la consola o a medias): {', '.join(changed)}. "
@@ -551,7 +753,8 @@ def main(argv):
         command.add_argument('--card', choices=SIZES, required=True)
         command.add_argument('--image', metavar='diskN')
         if name == 'write':
-            command.add_argument('package')
+            command.add_argument('package', nargs='?')
+            command.add_argument('--build', nargs=2, metavar=('GAME', 'THEME'))
             command.add_argument('--from', dest='source', metavar='FOLDER')
     args = parser.parse_args(argv)
     run = None
