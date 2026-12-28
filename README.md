@@ -7,11 +7,9 @@ The factory search only knows initials: Super Mario Bros. 3 is "SMB3" and Pac-Ma
 These Python scripts give the Pandora Games 21S (AUSTAR-L01) a search by name, one row per game and a menu that starts with
 the classics. It runs on the real console, with the factory firmware and without deleting a single ROM.
 
-![The new menu: classics first in the list, and nine buttons such as Favoritos, Deportes, Arcade and Naves](docs/img/menu.png)
+![The search screen with MARIO typed and five results, from Super Mario Bros. 3 to Saber Marionette J](docs/img/search.png)
 
 ## Search by name
-
-![The search screen with MARIO typed and five results, from Super Mario Bros. 3 to Saber Marionette J](docs/img/search.png)
 
 | You want | Factory search | With pandora-arcade |
 |---|---|---|
@@ -24,6 +22,8 @@ Any part of the name works, with or without spaces. About 1 in 20 names, the lon
 *Both screens are drawn by `preview.py` from the real game list. They are not photos, and the factory icons were replaced.*
 
 ## What else changes
+
+![The new menu: classics first in the list, and nine buttons such as Favoritos, Deportes, Arcade and Naves](docs/img/menu.png)
 
 | | From the factory | With pandora-arcade |
 |---|---|---|
