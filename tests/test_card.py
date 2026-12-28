@@ -76,7 +76,7 @@ def sector(kind=0x83):
     return bytes(s)
 
 
-BOOT = bytes(67) + bytes.fromhex('d68cb415') + bytes(512 - 71)
+BOOT = bytes(67) + bytes.fromhex('1a2b3c4d') + bytes(512 - 71)
 WHOLE = sector() + BOOT + b'the rest of the disk'
 
 
@@ -454,7 +454,7 @@ class Writing(Base):
         self.assertEqual(journal['replaced'], {rel: hashlib.sha256(data).hexdigest() for rel, data in OLD.items()})
         self.assertEqual(journal['added'], sorted([B, GBA]))
         self.assertEqual(journal['package'], {rel: hashlib.sha256(data).hexdigest() for rel, data in NEW.items()})
-        self.assertEqual((journal['card'], journal['serial'], journal['state']), ('test', 'd68cb415', 'done'))
+        self.assertEqual((journal['card'], journal['serial'], journal['state']), ('test', '1a2b3c4d', 'done'))
         self.assertEqual(save.parent, self.data / 'copias-tarjeta')
 
     def test_everything_is_saved_before_the_first_write_and_the_game_list_goes_last(self):

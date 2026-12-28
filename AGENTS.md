@@ -11,6 +11,7 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
 - `card.py`: copies a `build.py` output to the microSD and undoes it (macOS, run by the owner with sudo).
 - `prototipo/plantilla.html`: game manager prototype. It saves nothing.
+- `README.md` is for visitors; how to run each script is in `docs/usage.md`.
 - `tests/`: repo rules and script tests.
 - The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set, and `card.py` requires it. That data is not in git.
 

@@ -1,0 +1,103 @@
+# Usage
+
+How to run each script, and the rules they follow. Start with the [README](../README.md).
+
+## Run the scripts
+
+```sh
+export PANDORA_DATA=<data folder>
+python3 identify.py <GAME folder>                                # reads meta/ and writes identified.json next to the script
+mv identified.json "$PANDORA_DATA"/                              # catalog.py reads it from the data folder
+python3 catalog.py <GAME folder> <review.md>                     # review marks: [x] visible, [?] visible and doubtful
+python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
+python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
+python3 preview.py <GAME folder> <output prefix> MARIO <theme folder>   # needs Pillow and ffmpeg
+python3 prototipo/armar.py                                       # fills the game manager prototype
+```
+
+`build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the card's `GAME` folder.
+It stops before writing anything if a listed or ranked game in `classics.py` is missing or hidden in the catalog, if its lists and ranking do not fit each other, if a visible game has another id in the database of `<GAME folder>`, if the theme folder has no `info.json`, if the catalog asks to copy a file to an absolute path or one with `..`, or if the output folder is not empty or is inside `~/Documents/Pandora` (the original) or `<GAME folder>`.
+`theme.py` checks its output folder in the same way.
+
+## Data folder
+
+The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
+`catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
+`identify.py` always uses its own folder. `card.py` needs `PANDORA_DATA` and stops without it.
+That data is not in this repo: no ROMs, factory art, image key or card copies.
+
+| What | Used by |
+|---|---|
+| `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
+| `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
+| `key.bin`, the image key | `theme.py`, `preview.py` |
+| `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
+
+The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
+`repeats.py` and `classics.py` fit the author's review file. With an empty one, `catalog.py` stops because some listed games are hidden.
+
+### Long names
+
+`build.py` cuts a name that does not fit its row. When several games would read the same, each shows a shorter start, "..."
+and the words that tell it apart (English and Spanish menus). A game keeps the cut name when nothing follows the start it
+shares with the others, or when those names do not all start with the same word.
+
+### Favourites and added games
+
+`build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]`: the last folder has the `games4000.db` and `config.bin` read from the
+card, and its marks replace the favourites of the catalog. An added game gets a file name without spaces, and a GBA one its
+`.cfg`. See `decisions/007-card-favourites.md`.
+
+### Category buttons
+
+`build.py` puts each game under one button with `classics.py`: Arcade, Naves, Peleas, Beat 'em up and Deportes are lists
+of catalog ids, and Otros holds the rest (and Deportes too). `theme.py` draws the buttons with the PNG files in `icons/`
+(Fluent Emoji, MIT): `joystick`, `rocket`, `martial_arts_uniform`, `boxing_glove`, `trophy` and `package`.
+See `decisions/004-repeats-and-categories.md`.
+
+Each button, Otros and the main list start with the most popular games, by the one ranking in `classics.py` (most played
+in Argentina and Spain in the 80s and 90s); the rest of Otros follows A-Z. See `decisions/005-popularity-order.md`.
+
+### Repeated games
+
+`repeats.py` names each row by catalog id and factory set name. `catalog.py` hides the repeats (`HIDE`), shows rows its
+other steps hid by mistake (`SHOW`) and moves or removes favourite marks (`STAR`, `UNSTAR`). The kept row is also found
+by the names of the rows it hides, as far as the search key has room. `catalog.py` stops, writing nothing, if a row does not
+match, if a kept row is also hidden by the list, or if a kept row is not visible.
+
+### Western names
+
+`catalog.py` needs `meta/western_names.tsv` in the data folder, one row per renamed game, tab separated: DB id, current name,
+Western name and source (`mame` or `hand`). Lines starting with `#` are comments. It stops if the file is missing, an id is
+unknown or a name does not match its game.
+A listed game shows only the Western name, and its search key has both names within 72 characters. When both do not fit,
+the Japanese one is cut at a whole word.
+`mame` rows come from the clone links of MAME's [`hash/nes.xml`](https://github.com/mamedev/mame/blob/master/hash/nes.xml)
+(CC0-1.0). `hand` rows were approved one by one. See `decisions/002-western-names.md`.
+
+## Writing the card
+
+> [!WARNING]
+> `card.py` was written for the two cards of its author. For `test` it checks the exact size, the partition table and the package
+> that `--from` names. For `original` it also checks the SHA-256 of the whole card. Another card of the same size and table could pass
+> as `test`, so check which card is connected. The values are constants at the top of the script.
+> Changing them is at your own risk: keep a full image of your card first.
+
+macOS only. `PACKAGE` is an output folder of `build.py`. Put `PANDORA_DATA` after `sudo`, or `sudo` drops it.
+
+```sh
+# 64 GB test card: --from is the package it holds now
+sudo PANDORA_DATA=<data folder> python3 card.py write --card test <PACKAGE> --from <package on the card>
+# original card: it must still be equal to pandora-sd.img, and the whole card is read first
+sudo PANDORA_DATA=<data folder> python3 card.py write --card original <PACKAGE>
+# put back what was there before the last write: the line of the card that was written
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card test
+sudo PANDORA_DATA=<data folder> python3 card.py undo --card original
+```
+
+- What the package replaces is saved first, in `<data folder>/copias-tarjeta/`. Do not delete it while you may want to undo.
+- After a cut (card pulled, Ctrl-C, power), run the same command again to finish, or `undo` to go back.
+- The messages are in Spanish. `PARADO` says what was not done and `LISTO` that the card can go to the console.
+- To rehearse, attach a disk image of the card's size and add `--image diskN`, without `sudo`.
+
+The original card can be written only while it equals its image, so once. See `decisions/006-card-script.md`.

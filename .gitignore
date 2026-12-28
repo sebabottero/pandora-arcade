@@ -17,10 +17,7 @@ key.bin
 /original-*.txt
 /prototipo/*.html
 !/prototipo/plantilla.html
-!/prototipo/batocera.html
 /capturas/
-/batocera/
-/prototipo/frames/
 __pycache__/
 .DS_Store
 .claude/
