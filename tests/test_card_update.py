@@ -277,6 +277,19 @@ class Accepted(Update):
         self.assertEqual(self.update(), 0, self.out)
         self.assert_ready(disk)
 
+    def test_a_package_by_hand_on_a_restored_card_also_forgets_them(self):
+        more = self.theme / 'dx.en.1280x720' / 'old.aus'
+        more.write_bytes(b'only in the package before the restore')
+        self.written()
+        hand = self.tmp / 'hand'
+        shutil.copytree(self.saves()[0] / 'package', hand)
+        (hand / 'dx.en.1280x720' / 'old.aus').unlink()
+        more.unlink()
+        disk = self.original()
+        self.assertEqual(self.write('original', package=hand), 0, self.out)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assert_ready(disk)
+
     def test_after_a_restore_an_undone_write_is_the_factory_list_again(self):
         self.written()
         self.assertEqual(self.update(), 0, self.out)
