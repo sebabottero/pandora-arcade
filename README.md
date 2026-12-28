@@ -35,6 +35,12 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 `build.py` cuts a name that does not fit its row. When several games would read the same, each shows a shorter start, "..."
 and the words that tell it apart (English and Spanish menus).
 
+### Favourites and added games
+
+`build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]`: the last folder has the `games4000.db` and `config.bin` read from the
+card, and its marks replace the favourites of the catalog. An added game gets a file name without spaces, and a GBA one its
+`.cfg`. See `docs/decisions/007-card-favourites.md`.
+
 ### Category buttons
 
 `build.py` puts each game under one button with `classics.py`: Arcade, Naves, Peleas, Beat 'em up and Deportes are lists
