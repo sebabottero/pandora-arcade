@@ -717,6 +717,9 @@ class Run:
             return
         self.half_done = journal['state'] != 'done'
         check_save(folder, journal)
+        if folder != self.saves.mine[-1][0]:
+            say('El último intento no cambió la tarjeta: deshago la escritura anterior.')
+        say(f'Deshago la escritura guardada en {folder}')
         replaced, added = journal['replaced'], journal['added']
         changed, kept = [], []
         self.saves.set(folder, journal, 'undoing')

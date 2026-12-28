@@ -632,6 +632,7 @@ class Undo(Base):
                 self.assertEqual(self.write(kind), 0, self.out)
                 self.assertEqual(self.undo(kind), 0, self.out)
                 self.assertEqual(tree(disk['part']), expected(CARD))
+                self.assertNotIn('El último intento', self.out)
                 self.assert_ready(disk)
 
     def test_undo_twice_changes_nothing(self):
@@ -819,6 +820,8 @@ class StoppedWhileSaving(Base):
         make_tree(newer, {**NEW, INFO: b'{"newer": 3}'})
         self.stop_while_saving('test', '--from', self.new, package=newer)
         self.assertEqual(self.undo(), 0, self.out)
+        self.assertIn('El último intento no cambió la tarjeta', self.out)
+        self.assertIn(str(self.saves()[0]), self.out)
         self.assertNotIn('ya está deshecho', self.out)
         self.assertEqual(tree(disk['part']), expected(CARD))
         self.assert_ready(disk)

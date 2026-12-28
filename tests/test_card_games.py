@@ -89,7 +89,7 @@ class Games(Update):
         self.again()
         old, new = disk['part'] / 'roms' / 'Brew.nes', disk['part'] / 'roms' / 'brew.nes'
         if not (old.exists() and old.samefile(new)):     # a disk that tells the case apart: make them one, as FAT does
-            os.replace(new, old)
+            os.rename(new, old)
             os.link(old, new)
         self.again()
 
@@ -116,6 +116,16 @@ class Games(Update):
         self.assertEqual(tree(disk['part']), before)
         self.again()
         self.assertNotIn('Brew', self.on_card(disk)[0])
+
+
+    def test_criterion_7_undo_puts_back_the_favourite_of_an_added_game(self):
+        self.cli('add', self.file('Brew.nes', NES))
+        self.cli('fav', '100000')
+        saved = self.saved_changes()
+        self.written()
+        self.assertEqual(self.saved_changes(), {})
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(self.saved_changes(), saved)
 
 
 class InARow(Update):
