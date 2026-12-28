@@ -5,6 +5,9 @@ How to run each script, and the rules they follow. Start with the [README](../RE
 `<GAME folder>` is a copy, on the computer, of the files at the root of partition 3 of the console's microSD: `games4000.db`,
 `config.bin`, the theme, the videos and the ROM folders.
 
+macOS does not open that partition: it is FAT32, but the card's table marks it as Linux (type 0x83). `card.py` changes the type while
+it works and puts it back, only on the cards it accepts. Do not leave it changed: the console does not start from a wrong table.
+
 ## Run the scripts
 
 ```sh
