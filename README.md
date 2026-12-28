@@ -24,14 +24,14 @@ characters. This works in the English and Spanish menus: the Chinese and Korean 
 
 ## What else changes
 
-![The new menu: classics first in the list, and nine buttons such as Favoritos, Deportes, Arcade and Naves](docs/img/menu.png)
+![The new menu: classics first in the list, and nine buttons such as Favorites, Sports, Arcade and Shooters](docs/img/menu.png)
 
 | | From the factory | With pandora-arcade |
 |---|---|---|
 | **Game list** | 5,451 rows. The King of Fighters '98 takes 23, hacked versions included | 3,024 games, and that one takes a single row |
 | **Order** | The vendor's | Best known classics first |
 | **Buttons** | Categories with hundreds of games | Hand-picked: arcade, shooters, fighting, beat 'em up, sports |
-| **Look** | Factory theme | Own theme, drawn by code |
+| **Look** | Factory theme | Own theme, drawn by code: Spanish when the console is set to Spanish, English otherwise |
 
 The hidden rows are 2,041 repeats, 178 hacked versions, 206 NES games that need reading Japanese or Chinese, and 2 rows without a
 game file. No game file is deleted from the card.
@@ -60,8 +60,7 @@ flowchart LR
   them is here, and the key cannot be requested here. [The full list](docs/usage.md#data-folder) is in the usage guide.
 - **`card.py` will probably refuse your card.** It was written for the author's two cards and checks their exact size and
   partition table. `build.py` writes a normal folder, and [the usage guide](docs/usage.md#writing-the-card) explains the limit.
-- **Some text is in Spanish:** the theme (buttons, help and keyboard), many messages of the scripts and the game
-  manager prototype.
+- **Some text is in Spanish:** many messages of the scripts and the game manager prototype.
 
 ## Start here
 
