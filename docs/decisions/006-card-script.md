@@ -40,5 +40,7 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
   change in the script.
 - `PANDORA_DATA` is required: a save next to the script would be lost with a worktree.
 - A rehearsal (`--image`) keeps its own saves: an image of the card has the same volume serial number.
-- Rehearsed on clones of the card image (original write, undo, test write, forced cuts), before the read-only save was
-  added. Not run on a real card yet. The tests use a fake disk.
+- Do not pull the original card while its files are saved (seconds). Back in the Mac with type 0x0C, macOS mounts it by itself
+  and changes some bytes (seen on an image), so `write` stops for good. No file is lost.
+- Rehearsed on clones of the card image: original write, undo, test write, and forced cuts in every phase. Not run on a real
+  card yet. The tests use a fake disk.

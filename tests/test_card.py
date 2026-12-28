@@ -888,6 +888,18 @@ class OriginalAlreadyWritten(Base):
                 self.assertEqual(tree(disk['part']), before)
                 self.assert_ready(disk)
 
+    def test_a_card_that_macos_changed_after_a_cut_while_saving_is_explained(self):
+        """Seen on an image: back in the Mac with 0x0C, the partition is mounted read-write by itself."""
+        disk = self.plug(size=ORIGINAL)
+        with mock.patch.object(card, 'save_card', side_effect=OSError('pulled')):
+            self.assertEqual(self.write('original'), 1, self.out)
+        disk['raw'].write_bytes(WHOLE[:-1] + b'?')
+        self.assertEqual(self.write('original'), 1, self.out)
+        self.assertIn('se cortó mientras guardaba', self.out)
+        self.assertNotIn('hasta saber por qué', self.out)
+        self.assertEqual(tree(disk['part']), expected(CARD))
+        self.assert_ready(disk)
+
 
 class Journals(Base):
     def test_an_unreadable_one_is_named_and_the_card_left_ready(self):
