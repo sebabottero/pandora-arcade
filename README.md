@@ -35,7 +35,8 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 ### Long names
 
 `build.py` cuts a name that does not fit its row. When several games would read the same, each shows a shorter start, "..."
-and the words that tell it apart (English and Spanish menus).
+and the words that tell it apart (English and Spanish menus). A game keeps the cut name when nothing follows the start it
+shares with the others, or when those names do not all start with the same word.
 
 ### Favourites and added games
 
