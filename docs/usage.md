@@ -64,7 +64,7 @@ shares with the others, or when those names do not all start with the same word.
 
 `build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]`: the last folder has the `games4000.db` and `config.bin` read from the
 card, and its marks replace the favourites of the catalog. With those files, the per-game settings of `config.bin` and the
-recent games (`rcp_roms`, when the folder has it) are kept too. A favourite saved with `pandora.py` wins over both. An added game gets a file name without spaces, and a GBA one its
+recent games (`rcp_roms`, when the folder has it) are kept too, except the settings of an added game whose emulator changed. A favourite saved with `pandora.py` wins over both. An added game gets a file name without spaces, and a GBA one its
 `.cfg`. See `decisions/007-card-favourites.md`.
 
 ### Change favourites and categories
@@ -204,6 +204,13 @@ sudo PANDORA_DATA=<data folder> <python with Pillow> card.py write --card origin
   back to factory passes by its image.
 - **After a cut,** the same command finishes with the package saved before writing; favourites marked later wait for the next
   write. After a cut `undo`, run `undo` again.
+- **"La tarjeta está lista":** the card is written and checked, and something on the computer failed afterwards. Fix what the
+  message names and run the command it asks for before playing. When only `changes.json` failed in a write, it ends `LISTO`
+  with a warning and the saved favourites wait for the next write. A repeated `undo` puts back again what the write
+  had replaced, with a copy of what changed since then; added files that you changed are kept.
+- **A file the console changed:** if the last write added or replaced it, run `undo`. A changed added file is kept, a
+  replaced one is put back with a copy of the change, and the next write that has the file replaces it. The console may
+  change it again.
 - **`undo`** also puts back the saved favourites that the write used, unless there is a newer one or the game is gone.
 
 ### The other forms

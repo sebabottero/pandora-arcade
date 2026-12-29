@@ -216,6 +216,15 @@ class Arcade(Added):
         self.refused('add', self.zip('newset.zip', 'other.bin'), '--emu', '11')
         self.refused('add', path, '--emu', '99')
 
+    def test_an_added_game_keeps_the_settings_of_the_card_while_its_emulator_stays(self):
+        self.ok('add', self.zip('newset.zip'))
+        folder = Path(self.read_from_card('newset'))      # third and fourth: 0, 0
+        config = bytearray((folder / 'config.bin').read_bytes())
+        for at in range(0, len(config), 16):
+            config[at + 8:at + 16] = struct.pack('<2i', 5, 6)
+        (folder / 'config.bin').write_bytes(config)
+        self.assertEqual(self.built(str(folder))['newset']['cfg'], (0, 1, 5, 6))
+
     def test_criterion_4_remove_takes_the_added_game_out_of_the_package(self):
         self.built()
         factory_only = self.package()
@@ -239,7 +248,7 @@ class Arcade(Added):
         self.ok('add', path)
         folder = self.read_from_card('newset')
         self.ok('add', path, '--emu', '51')
-        self.assertEqual(self.built(folder)['newset']['cfg'], (0, 1, 0, 0))     # the settings of the card too
+        self.assertEqual(self.built(folder)['newset']['cfg'], (0, 1, 70, 71))     # the card's mark, the new model's settings
         self.assertIn('★', self.ok('find', 'newset', '--favs', folder))
         self.ok('remove', 'newset')
         self.assertNotIn('newset', self.built(folder))

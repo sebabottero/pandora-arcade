@@ -128,6 +128,89 @@ class Games(Update):
         self.assertEqual(self.saved_changes(), saved)
 
 
+class KeptByUndo(Games):
+    """An added file the console changed: undo keeps it, and the next write takes it as it is."""
+    CFG = 'romsmgba/Super.cfg'
+
+    def kept(self, content=b'changed on the console'):
+        self.cli('add', self.file('Super.gba', GBA))
+        disk = self.written()
+        (disk['part'] / self.CFG).write_bytes(content)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertIn(self.CFG, self.out)
+        return disk
+
+    def test_the_next_write_accepts_it_and_saves_a_copy_before_replacing_it(self):
+        disk = self.kept()
+        self.again()
+        self.assertEqual((disk['part'] / self.CFG).read_text(), build.GBA_CFG)
+        self.assertEqual((self.saves()[-1] / 'files' / self.CFG).read_bytes(), b'changed on the console')
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual((disk['part'] / self.CFG).read_bytes(), b'changed on the console')
+        self.again()
+
+    def test_it_stops_again_if_it_changes_after_the_undo(self):
+        disk = self.kept()
+        (disk['part'] / self.CFG).write_bytes(b'changed once more')
+        self.refused_update(disk, self.CFG)
+
+    def test_it_is_accepted_once_deleted(self):
+        disk = self.kept()
+        (disk['part'] / self.CFG).unlink()
+        self.again()
+
+    def test_an_added_file_that_undo_did_delete_still_stops_it_if_it_comes_back(self):
+        disk = self.kept()
+        (disk['part'] / 'romsmgba' / 'Super.gba').write_bytes(GBA)
+        self.refused_update(disk, 'romsmgba/Super.gba')
+
+    def test_a_cut_undo_repeated_still_records_it(self):
+        self.cli('add', self.file('Super.gba', GBA))
+        disk = self.written()
+        (disk['part'] / self.CFG).write_bytes(b'changed on the console')
+        self.cut_copy(disk, action=lambda: self.undo('original'))
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.again()
+
+    def test_it_is_read_again_after_mounting_like_the_restored_ones(self):
+        self.cli('add', self.file('Super.gba', GBA))
+        disk = self.written()
+        cfg = disk['part'] / self.CFG
+        cfg.write_bytes(b'changed on the console')
+
+        def lose_it():      # only the undo removes the added .gba: after that, what is on the card differs
+            if not (disk['part'] / 'romsmgba' / 'Super.gba').exists():
+                cfg.write_bytes(b'garbage')
+
+        disk['on_unmount'] = lose_it
+        self.assertEqual(self.undo('original'), 1, self.out)
+        self.assertIn(self.CFG, self.out)
+        self.assertEqual(self.states(), ['undoing'])
+
+    def test_one_kept_by_the_undo_of_a_later_write_stays_accepted_after_the_game_is_removed(self):
+        """The card was written before the game was added: the next write reads the card, not the factory list."""
+        disk = self.written()
+        self.cli('add', self.file('Super.gba', GBA))
+        self.again()
+        (disk['part'] / self.CFG).write_bytes(b'changed on the console')
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.cli('remove', '100000')
+        self.again()
+        self.again()        # no write since names the file: what undo recorded still counts
+        self.assertEqual((disk['part'] / self.CFG).read_bytes(), b'changed on the console')
+        (disk['part'] / self.CFG).write_bytes(b'changed once more')
+        self.refused_update(disk, self.CFG)
+
+    def test_an_undo_recorded_before_kept_files_were_noted_is_still_accepted(self):
+        self.written()
+        self.assertEqual(self.undo('original'), 0, self.out)
+        path = self.saves()[-1] / 'journal.json'
+        journal = json.loads(path.read_text())
+        del journal['kept']
+        path.write_text(json.dumps(journal))
+        self.again()
+
+
 class InARow(Update):
     def test_criterion_7_each_undo_takes_back_only_the_write_before_it(self):
         art = self.theme / 'dx.en.1280x720'

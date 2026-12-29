@@ -1,4 +1,5 @@
 """card.py write --build: the original card written again, on the fake disks of test_card.py."""
+import contextlib
 import json
 import os
 import shutil
@@ -219,6 +220,37 @@ class Accepted(Update):
         for rel, data in ((INFO, b'changed'), (INFO, None), ('games4000.db', other), ('dx.sp.1280x720/info.json', b'x')):
             with self.subTest(rel=rel, data=data and data[:8]):
                 self.refused_change(rel, data)
+
+    def test_a_game_list_that_is_missing_or_unreadable_is_named(self):
+        """Its rows cannot be counted: the shapes of the other two files are not looked at."""
+        for data in (None, b'not a database'):
+            with self.subTest(data):
+                self.refused_change('games4000.db', data, says='cambió: games4000.db')
+
+    def test_the_image_check_reads_the_card_unmounted_and_saves_it_read_only_again(self):
+        self.written()
+        disk = self.original()      # put back to factory
+        chunks, write, reading, saving = FakeDisk.chunks, card.write_synced, [], set()
+
+        def spy_chunks(fake):
+            reading.append(fake.it['mounted'])
+            return chunks(fake)
+
+        def spy_write(path, data):
+            if 'files' in Path(path).parts:
+                saving.add(disk['mounted'])
+            write(path, data)
+
+        with mock.patch.object(FakeDisk, 'chunks', spy_chunks), mock.patch.object(card, 'write_synced', spy_write):
+            self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual((reading, saving), ([None], {'ro'}))
+
+    def test_a_card_that_passed_by_its_image_has_no_marks_to_lose(self):
+        self.written()
+        (self.saves()[0] / 'files' / 'config.bin').unlink()     # the old save, to compare with, is damaged
+        self.original()
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertNotIn('se van a perder', self.out)
 
     def test_config_and_recents_must_have_the_right_shape(self):
         for rel, data in (('config.bin', config(1, 0, 0)), ('config.bin', None), ('rcp_roms', None), ('rcp_roms', b'4\n'),
@@ -455,11 +487,151 @@ class Consumed(Update):
         self.assertEqual(self.undo('original'), 0, self.out)
         self.assertEqual(self.saved_changes()['1'], {'game': 'another', 'cat': 'Naves'})
 
+    def test_undo_puts_them_back_under_the_lock(self):
+        self.original()
+        self.assertEqual(self.update(), 0, self.out)
+        seen, locked, replace = [], pandora.locked, card.os.replace
+
+        @contextlib.contextmanager
+        def spy_lock(folder):
+            with locked(folder):
+                seen.append('locked')
+                yield
+                seen.append('unlocked')
+
+        def spy(src, dst):
+            if Path(dst) == self.changes:
+                seen.append('changes')
+            replace(src, dst)
+
+        with mock.patch.object(pandora, 'locked', spy_lock), mock.patch.object(card.os, 'replace', spy):
+            self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(seen, ['locked', 'changes', 'unlocked'])
+
     def test_undo_of_a_cut_write_leaves_them(self):
         disk = self.original()
         self.cut_copy(disk)
         self.assertEqual(self.undo('original'), 0, self.out)
         self.assertEqual(self.saved_changes(), self.CHANGES)
+
+
+class CardReady(Update):
+    """Once the card is compared and closed, a failure on the computer is not told as a half written card."""
+    PENDING = {'2': {'game': GALAGA, 'fav': True}}
+
+    def pending(self):
+        disk = self.original()
+        self.save_changes(galaga=True)
+        return disk
+
+    def told_ready(self, disk, code):
+        self.assertEqual(code, 1, self.out)
+        self.assertIn('La tarjeta está lista', self.out)
+        self.assertNotIn('a medias', self.out)
+        self.assertNotIn('No cambié', self.out)
+        self.assert_ready(disk)
+
+    def test_criterion_2_a_write_that_cannot_update_the_changes_ends_done_with_a_warning(self):
+        for error in (OSError('disk full'), ValueError('changes.json is damaged')):
+            with self.subTest(error):
+                shutil.rmtree(self.data / 'copias-tarjeta', ignore_errors=True)
+                disk = self.pending()
+                with mock.patch.object(card, 'save_changes', side_effect=error):
+                    self.assertEqual(self.update(), 0, self.out)
+                for words in ('la tarjeta está lista', 'no pude actualizar changes.json', str(error), 'LISTO'):
+                    self.assertIn(words, self.out)
+                self.assertEqual((self.states(), self.saved_changes()), (['done'], self.PENDING))
+                self.assert_ready(disk)
+                self.assertEqual(self.update(), 0, self.out)     # the next write applies and consumes them
+                self.assertEqual((self.marked(disk), self.saved_changes()), ({CONTRA, GALAGA}, {}))
+
+    def test_criterion_2_ctrl_c_while_waiting_for_the_lock(self):
+        disk, locked, calls = self.pending(), pandora.locked, []
+
+        def waiting(folder):
+            calls.append(folder)
+            if len(calls) == 2:     # the first one reads what the build needs
+                raise KeyboardInterrupt
+            return locked(folder)
+
+        with mock.patch.object(pandora, 'locked', waiting):
+            self.told_ready(disk, self.update())
+        self.assertIn('No actualicé changes.json', self.out)
+        self.assertEqual(self.saved_changes(), self.PENDING)
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual((self.states(), self.saved_changes()), (['done'], {}))
+
+    def test_criterion_2_a_journal_that_cannot_say_done(self):
+        disk, write = self.pending(), card.Saves.write
+
+        def full(folder, journal):
+            if journal['state'] == 'done':
+                raise OSError('disk full')
+            write(folder, journal)
+
+        with mock.patch.object(card.Saves, 'write', staticmethod(full)):
+            self.told_ready(disk, self.update())
+        self.assertIn('disk full', self.out)
+        self.assertNotIn('No actualicé', self.out)      # it was updated
+        self.assertEqual((self.states(), self.saved_changes()), (['writing'], {}))
+        self.assertEqual(self.update(), 0, self.out)
+        self.assertEqual(self.states(), ['done'])
+
+    def test_criterion_2_an_undo_that_cannot_put_the_favourites_back_has_to_be_repeated(self):
+        disk = self.pending()
+        self.assertEqual(self.update(), 0, self.out)
+        with mock.patch.object(card, 'save_changes', side_effect=OSError('disk full')):
+            self.told_ready(disk, self.undo('original'))
+        for words in ('No actualicé changes.json', 'disk full', '"undo"'):
+            self.assertIn(words, self.out)
+        self.assertEqual(self.states(), ['undoing'])
+        self.assertEqual(self.update(), 1, self.out)    # the card is ready: it is not told as half written now either
+        self.assertIn('ejecuta "undo" antes de jugar', self.out)
+        self.assertNotIn('a medias', self.out)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual((self.states(), self.saved_changes()), (['undone'], self.PENDING))
+
+    def test_criterion_2_an_undo_that_cannot_say_undone(self):
+        disk, write = self.pending(), card.Saves.write
+        self.assertEqual(self.update(), 0, self.out)
+
+        def full(folder, journal):
+            if journal['state'] == 'undone':
+                raise OSError('disk full')
+            write(folder, journal)
+
+        with mock.patch.object(card.Saves, 'write', staticmethod(full)):
+            self.told_ready(disk, self.undo('original'))
+        self.assertNotIn('No actualicé', self.out)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual((self.states(), self.saved_changes()), (['undone'], self.PENDING))
+
+    def test_criterion_2_a_card_that_could_not_be_closed_is_never_called_ready(self):
+        write_sector = FakeDisk.write_sector
+
+        def stays_open(fake, data):
+            if data[482] == 0x0C:
+                write_sector(fake, data)
+
+        for command in ('write', 'undo'):
+            with self.subTest(command):
+                shutil.rmtree(self.data / 'copias-tarjeta', ignore_errors=True)
+                disk = self.pending()
+                if command == 'undo':
+                    self.assertEqual(self.update(), 0, self.out)
+                with mock.patch.object(FakeDisk, 'write_sector', stays_open):
+                    self.assertEqual(self.update() if command == 'write' else self.undo('original'), 1, self.out)
+                self.assertIn('NO está lista', self.out)
+                self.assertNotIn('La tarjeta está lista', self.out)
+                self.assertEqual(disk['raw'].read_bytes()[482], 0x0C)
+
+    def test_ctrl_c_while_ejecting_asks_for_no_repeat(self):
+        disk = self.pending()
+        with mock.patch.object(FakeDisk, 'eject', side_effect=KeyboardInterrupt):
+            self.told_ready(disk, self.update())
+        self.assertIn('expúlsala', self.out)
+        self.assertNotIn('ejecuta otra vez', self.out)
+        self.assertEqual((self.states(), self.saved_changes()), (['done'], {}))
 
 
 class Resume(Update):
@@ -487,7 +659,7 @@ class Resume(Update):
             save = self.saves()[-1]
             damage(save / 'package')
             self.refused_update(disk, str(save))
-            self.assertIn('undo', self.out)
+            self.assertIn('usa "undo" para volver atrás. Solo si empezaste esta copia sin --build', self.out)
 
     def test_a_cut_undo_is_finished_with_undo(self):
         disk = self.written()
@@ -565,6 +737,7 @@ class UpdateCuts(Update):
                 saves = len(self.saves())
                 self.fault.arm(at, mode, pulled)
                 code = self.update()
+                warned = code == 0 and 'no pude actualizar changes.json' in self.out
                 if not self.fault.fired:
                     self.assertGreater(at, 10)
                     break
@@ -577,6 +750,9 @@ class UpdateCuts(Update):
                     reached = states and 'replaced' in json.loads((self.saves()[-1] / 'journal.json').read_text())
                     if then == 'write':
                         if states != ['done']:
+                            self.assertEqual(self.update(), 0, self.out)
+                        if warned:      # done, with the favourites still saved: the next write consumes them
+                            self.assertEqual((states, self.saved_changes()), (['done'], pending))
                             self.assertEqual(self.update(), 0, self.out)
                         self.assertEqual(tree(disk['part']), after, self.out)
                         self.assertEqual(self.saved_changes(), {})

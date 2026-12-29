@@ -3,7 +3,7 @@
 Usage: build.py GAME_DIR OUT_DIR THEME_DIR [FAVOURITES_DIR]. catalog.json is read from PANDORA_DATA, else from next to
 this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as theme.py writes it. FAVOURITES_DIR has
 the games4000.db, config.bin and rcp_roms read from the card: its marks replace the catalog's, and its per-game settings
-and recent games are kept.
+and recent games are kept (not the settings of an added game whose emulator changed).
 The changes saved by pandora.py (changes.json, next to catalog.json) win over both. The games added with it (added.json and
 the files in added/) join the catalog."""
 import collections,json,re,struct,sqlite3,shutil,os,sys
@@ -82,15 +82,14 @@ def card_rows(game):
     if len(d)!=16*len(rows): raise ValueError('config.bin no coincide con la base de juegos')
     return [(f'{g}|{s}|{e}',list(struct.unpack_from('<4i',d,i*16))) for i,(g,s,e) in enumerate(rows)]
 def with_favs(games,folder,gone=()):
-    """The games with the marks of the card, and no others, its per-game settings and its recents (rcp_roms, when the
-    folder has it). gone: "game|suffix" of the added games removed."""
+    """The games with the marks of the card, and no others, its per-game settings (not those of an added game whose
+    emulator changed) and its recents (rcp_roms, when the folder has it). gone: "game|suffix" of the added games removed."""
     rows=card_rows(folder); cfgs=dict(rows)
     added={f"{r['game']}|{r['suffix']}":key(r) for r in games if 'base' in r}
     now=lambda k:added.get(k.rsplit('|',1)[0],k)    # an added game: with whatever emulator it had then
     marked={now(k) for k,cfg in cfgs.items() if cfg[1]}
     lost={k for k in marked-set(map(key,games)) if k.rsplit('|',1)[0] not in gone}
     if lost: raise ValueError(f'favoritos de la tarjeta que no están en la lista: {sorted(lost)}')
-    cfgs={now(k):cfg for k,cfg in cfgs.items()}
     recents=None
     if os.path.isfile(folder+'/rcp_roms'):
         recents={}
