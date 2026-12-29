@@ -5,7 +5,7 @@ Usage: pandora.py find NAME [--favs FOLDER] | fav GAME | unfav GAME | cat GAME C
 GAME is a catalog id, which is exact, or a part of the name of one game: with more matches nothing changes. The changes go to
 changes.json in PANDORA_DATA, apart from catalog.json, which catalog.py writes again. add takes a .nes, .gba or arcade .zip
 file and records it in added.json. It never writes to a card."""
-import argparse,contextlib,fcntl,json,os,re,sqlite3,sys
+import argparse,contextlib,fcntl,json,os,re,sqlite3,sys,types
 from pathlib import Path
 import added,build,classics
 from added import glued,save
@@ -55,14 +55,20 @@ def locked(folder):
     finally: os.close(handle)
 def warn(catalog,changes):
     for problem in build.stale(catalog,changes): print(f'Aviso: {problem}',file=sys.stderr)
+def load(folder):
+    """The saved files. rows: the catalog with the added games. names: id -> name there, which is what a change saves, as
+    visible() gives a game with copy its name on the card. fits: the changes that are still of the game with that id."""
+    catalog=json.loads((folder/'catalog.json').read_text(encoding='utf8')); changes=build.read_changes(folder/'changes.json')
+    data=build.read_added(folder/'added.json')
+    rows=catalog+[build.added_row(g) for g in data['games']]
+    names={str(r['id']):r['game'] for r in rows}
+    fits={i:c for i,c in changes.items() if names.get(i)==c['game']}
+    return types.SimpleNamespace(catalog=catalog,data=data,changes=changes,rows=rows,names=names,fits=fits)
 def run(args,folder):
     """The exit code: 1 when nothing was found or changed."""
     path=folder/'changes.json'
-    catalog=json.loads((folder/'catalog.json').read_text(encoding='utf8')); changes=build.read_changes(path)
-    data=build.read_added(folder/'added.json')
-    rows=catalog+[build.added_row(g) for g in data['games']]
-    names={str(r['id']):r['game'] for r in rows}      # what is saved: visible() gives a game with copy its name on the card
-    fits={i:c for i,c in changes.items() if names.get(i)==c['game']}
+    files=load(folder)
+    catalog,data,changes,rows,names,fits=files.catalog,files.data,files.changes,files.rows,files.names,files.fits
     if args.command=='add':
         game,warnings,recat=added.add(folder,catalog,data,args.file,args.title,args.cat,args.emu)
         i=str(game['id'])

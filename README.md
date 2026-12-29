@@ -60,7 +60,7 @@ flowchart LR
   them is here, and the key cannot be requested here. [The full list](docs/usage.md#data-folder) is in the usage guide.
 - **`card.py` will probably refuse your card.** It was written for the author's two cards and checks their exact size and
   partition table. `build.py` writes a normal folder, and [the usage guide](docs/usage.md#writing-the-card) explains the limit.
-- **Some text is in Spanish:** many messages of the scripts, the page and the game manager prototype.
+- **Some text is in Spanish:** many messages of the scripts and the page.
 
 ## Start here
 
@@ -79,10 +79,9 @@ Then read [docs/usage.md](docs/usage.md) to run it on your files. `theme.py`, `b
 | `catalog.py`, `repeats.py` | Choose the visible row of each game and its name |
 | `classics.py` | The lists behind the buttons and the popularity order |
 | `pandora.py`, `added.py` | Search, add and remove games, and change favourites and categories for the next build |
-| `page.py`, `page.html` | A page on your computer to browse the games by category and search them |
+| `page.py`, `page.html` | A page on your computer to browse the games by category, search them and tap their stars |
 | `theme.py`, `preview.py` | Build the menu theme and draw simulated console screens |
 | `build.py`, `card.py` | Write the new menu files, and copy them to the microSD, keeping what you marked on the console (macOS) |
-| `prototipo/` | Prototype of a game manager. It saves nothing |
 
 ## Status
 

@@ -15,8 +15,6 @@ key.bin
 /catalog.json
 /identified.json
 /original-*.txt
-/prototipo/*.html
-!/prototipo/plantilla.html
 /capturas/
 __pycache__/
 .DS_Store

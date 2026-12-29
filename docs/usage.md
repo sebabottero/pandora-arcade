@@ -18,9 +18,8 @@ python3 catalog.py <GAME folder> <review.md>                     # review marks:
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
 python3 pandora.py find MARIO                                    # search, change and add games for build.py: see below
-python3 page.py                                                  # browse and search them in the browser: see below
+python3 page.py                                                  # browse, search and star them in the browser: see below
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder> [language]   # needs Pillow and ffmpeg
-python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
@@ -37,7 +36,7 @@ See `decisions/009-theme-languages.md`.
 ## Data folder
 
 The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
-`catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
+`catalog.py`, `theme.py`, `build.py` and `preview.py` use `PANDORA_DATA` instead when it is set.
 `identify.py` always uses its own folder. `card.py`, `pandora.py` and `page.py` need `PANDORA_DATA` and stop without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
@@ -46,7 +45,7 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
-| `changes.json`, written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
+| `changes.json`, written by `pandora.py` and by the stars of `page.py` | `build.py`, `pandora.py`, `page.py` |
 | `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
 | `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` | `page.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
@@ -123,13 +122,22 @@ python3 page.py --favs <folder>   # with the stars read from the card (games4000
 - **What it shows:** a tab for all the games, one for the favourites and one for each category, in the order of the console.
   The search box finds any part of a name, in every category, as `find` does.
   The tab for all the games lists each one once, while the console repeats the favourites on top of its own list.
-- **Read only:** stars cannot be tapped, and nothing reaches `changes.json` or the card. Reload to see what `pandora.py` saved.
+- **Tap a star** to mark or unmark a game: it is saved at once in `changes.json`, for the next `build.py`, as `fav` and `unfav`
+  do. Nothing reaches the card. A saved category of that game stays. A star tapped back to its last known mark (that of the
+  read of the card, else of the catalog) drops the saved favourite, so the console keeps its own. If saving fails, the star
+  goes back and the page says why.
+- **Pending stars:** the page counts the saved stars that differ from the last read of the card, or all of them when there is
+  no read. Category changes are not counted.
+- **Rows stay put:** an unmarked game stays in Favoritos, and a marked one in Deportes, until the tab or the search changes.
+  Reload to see what `pandora.py` saved.
+- **After a write to the card** from the terminal, run `page.py --favs <copy folder>/package`: until then the page compares
+  with the read it had.
 - **Stars:** those of the last `--favs`, which is checked and copied to `last-read/`, and the saved changes. A folder that
   does not fit the games stops the command and the last copy stays. Without any copy they are those of the catalog, and the
   page says so.
 - **Only this computer:** it listens on 127.0.0.1, under an address with a secret that changes on each run.
 
-The page and its messages are in Spanish. See `decisions/011-local-page.md`.
+The page and its messages are in Spanish. See `decisions/011-local-page.md` and `decisions/012-page-stars.md`.
 
 ### Category buttons
 
