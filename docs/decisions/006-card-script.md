@@ -52,6 +52,7 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
 - A game taken out with `remove` leaves its file on the card, unused: no delete on the only original card.
 - If the console writes a file of the package that was not seen yet (a `.cfg`, say), the next write stops and names it.
 - `PANDORA_DATA` is required: a save next to the script would be lost with a worktree.
+- `read` was added later and does not follow the image check or the save: see `013-page-card.md`.
 - A rehearsal (`--image`) keeps its own saves: an image of the card has the same volume serial number.
 - Do not pull the original card while its files are saved (seconds). Back in the Mac with type 0x0C, macOS mounts it by itself
   and changes some bytes (seen on an image), so `write` stops for good. No file is lost.

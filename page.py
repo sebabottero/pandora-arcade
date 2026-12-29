@@ -1,19 +1,24 @@
 """Open a page on this computer to browse the console's games by category, search them and tap their stars, which are saved
-in changes.json for the next build.py. It never writes to a card.
+in changes.json for the next build.py. Its two card buttons run card.py with sudo (macOS): one reads the favourites of the
+original card, the other writes it.
 
-Usage: PANDORA_DATA=<data folder> python3 page.py [--favs FOLDER]
-FOLDER has games4000.db and config.bin read from the card: the page shows its marks, and keeps a copy in last-read/ in the
+Usage: PANDORA_DATA=<data folder> python3 page.py [--favs FOLDER] [--game FOLDER --theme FOLDER]
+--game is the factory copy (only read) and --theme the theme folder, as in card.py write --build: the write button needs both.
+--favs FOLDER has games4000.db and config.bin read from the card: the page shows its marks, and keeps a copy in last-read/ in the
 data folder for the next runs. It listens on 127.0.0.1 only, under a secret that changes on each run. Ctrl-C stops it."""
-import argparse,hmac,json,os,re,secrets,shutil,sqlite3,sys,webbrowser
+import argparse,hmac,json,os,re,secrets,shutil,signal,sqlite3,subprocess,sys,tempfile,threading,webbrowser
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-import build,pandora
+import build,card,pandora
 from added import glued
 
-PAGE=Path(__file__).with_name('page.html')
+SCRIPTS=Path(__file__).resolve().parent
+PAGE=SCRIPTS/'page.html'
 LIMIT=200    # bytes of a POST: a star takes about 30
 TEXT='text/plain; charset=utf-8'
-NOTICE='Las estrellas son las del catálogo y los cambios guardados. Para ver las de la consola: page.py --favs CARPETA.'
+NOTICE='Las estrellas son las del catálogo y los cambios guardados. Para ver las de la consola: «Traer de la tarjeta».'
+BUSY='Hay una operación con la tarjeta en marcha: esperá a que termine.'
+NO_CARD='No veo la tarjeta de la consola. Conectala al Mac y probá otra vez, o cerrá este aviso.'
 def last_read(folder):
     """The kept copy of the last read of the card, or None. keep_favs may have been cut between its two renames."""
     return next((str(p) for p in(folder/'last-read',folder/'last-read.old') if p.is_dir()),None)
@@ -60,6 +65,90 @@ def star(folder,i,fav):
         else: saved.changes[i]=change
         pandora.save(folder/'changes.json',saved.changes)
         return view(folder)
+def run_card(argv,env):
+    """sudo, then card.py. In its own session: a Ctrl-C or a closed terminal must reach neither while the card is open."""
+    done=subprocess.run(argv,env=env,stdin=subprocess.DEVNULL,capture_output=True,start_new_session=True)
+    return done.returncode,done.stdout.decode(errors='replace'),done.stderr.decode(errors='replace')
+def has_pillow():
+    """As the write will run: without the variables and the user folder that -E -s leave out."""
+    return not subprocess.run([sys.executable,'-E','-s','-c','import PIL'],capture_output=True).returncode
+def outcome(code,out,err):
+    """What card.py said, for the page: from PARADO on, or else the end of stderr (sudo's own reasons are there)."""
+    lines=out.splitlines(); stop=next((n for n,line in enumerate(lines) if line.startswith('PARADO:')),None)
+    if not code: said=[l for l in lines if l.startswith(('Aviso:','No pude','Termino con'))]
+    elif stop is not None: said=lines[stop:]
+    else: said=err.strip().splitlines()[-5:] or [f'card.py terminó con el error {code}']
+    # half: the same command finishes it. Not so when the reason itself asks for "undo".
+    half=any(l.startswith('La tarjeta puede estar a medias') for l in lines) and '"undo"' not in lines[stop or 0]
+    return dict(done=not code,message='\n'.join(said),unready='NO está lista' in out,half=half)
+def done_writes(folder):
+    """(number, save folder) of the finished writes of a real card."""
+    found=set()
+    for path in folder.glob('copias-tarjeta/*/journal.json'):
+        try:
+            journal=json.loads(path.read_text())
+            if journal['state']=='done' and not journal['rehearsal']: found.add((int(journal['n']),path.parent))
+        except(OSError,ValueError,KeyError,TypeError): pass
+    return found
+class Jobs:
+    """The card operation, one at a time, and what became of the last one. build: (GAME, THEME) of the write, or None.
+    pandora.locked is never held while card.py runs: it takes that lock itself."""
+    def __init__(self,folder,build):
+        self.folder,self.build=folder,build; self.runner,self.pillow=run_card,has_pillow
+        self.lock=threading.Lock(); self.state=dict(busy=False); self.worker=None; self.closed=False
+    def start(self,action):
+        """(202, state) once it runs, or why nothing was started."""
+        with self.lock:
+            if self.closed or self.state['busy']: return 409,BUSY
+            if action=='write' and not self.build:
+                return 409,'Para pasar a consola, cerrá la página y abrila con: page.py --game CARPETA --theme CARPETA'
+            try: cards=card.plugged('original'); ready=action=='read' or bool(cards) and self.pillow()
+            except(OSError,KeyError,ValueError,subprocess.SubprocessError) as e: return 503,f'No pude buscar la tarjeta: {e}'
+            if not cards: return 503,NO_CARD
+            if len(cards)>1: return 503,'Veo más de una tarjeta de ese tamaño: dejá conectada solo la de la consola.'
+            if not ready: return 409,'A este Python le falta Pillow: abrí la página con el que lo tiene.'
+            self.state=state=dict(busy=True,action=action)
+            self.worker=threading.Thread(target=self.run,args=(action,),daemon=False)    # the request thread is a daemon
+            self.worker.start()
+            return 202,state
+    def run(self,action):
+        state=dict(action=action,done=False,message='No pude terminar.',unready=False,half=False)
+        try: state.update(self.read() if action=='read' else self.write())
+        except Exception as e: state['message']=f'No pude terminar: {e}'
+        finally: self.state=dict(state,busy=False)
+    def card_py(self,*args):
+        argv=['sudo','-k','-A',f'PANDORA_DATA={self.folder}',sys.executable,'-E','-s',str(SCRIPTS/'card.py'),*args]
+        return outcome(*self.runner(argv,{**os.environ,'SUDO_ASKPASS':str(SCRIPTS/'askpass.py')}))
+    def read(self):
+        with tempfile.TemporaryDirectory() as out:
+            got=self.card_py('read','--card','original',out)
+            if got['done']:
+                with pandora.locked(self.folder): keep_favs(self.folder,out)
+            return got
+    def write(self):
+        before=done_writes(self.folder)
+        got=self.card_py('write','--card','original','--build',*self.build)
+        if got['done']:     # what is on the card now is the package that was just written
+            try:
+                new=done_writes(self.folder)-before
+                if not new: raise ValueError('no encuentro la copia de esta escritura')
+                with pandora.locked(self.folder): keep_favs(self.folder,max(new)[1]/'package')
+            except Exception as e:
+                got['message']+=(f'\nLa tarjeta quedó escrita, pero no pude actualizar las estrellas de la página ({e}): '
+                                 'usá «Traer de la tarjeta».')
+        return got
+    def close(self):
+        """Nothing new starts, and what runs is waited for: it is never killed. False: it did not end well, and as no
+        page is left to show why, it is printed."""
+        with self.lock: self.closed=True
+        if not(self.worker and self.worker.is_alive()): return True
+        card.say('La tarjeta está abierta: espero a que termine. No la saques.')
+        self.worker.join()
+        end=self.state
+        said=('terminó bien.' if end['done'] else 'NO terminó bien.')
+        if end['unready']: said='NO terminó bien: la tarjeta NO está lista para la consola.'
+        card.say(f"La operación con la tarjeta {said}\n{end['message']}")
+        return end['done']
 class Handler(BaseHTTPRequestHandler):
     timeout=30    # a body shorter than its length must not hold its thread for good
     def asked(self,origin_needed=False):
@@ -75,6 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         if asked is None: return
         if asked=='': return self.reply(200,PAGE.read_bytes().replace(b'NONCE',self.server.nonce.encode()),'text/html; charset=utf-8')
         if asked=='ping': return self.reply(200)
+        if asked=='card': return self.reply(200,json.dumps(self.server.jobs.state).encode(),'application/json')
         if asked!='data': return self.reply(404)
         self.answer(lambda:state(self.server.folder))
     def do_POST(self):
@@ -84,12 +174,18 @@ class Handler(BaseHTTPRequestHandler):
         asked=self.asked(origin_needed=True)
         if asked is None: return
         if self.headers.get_all('Content-Type')!=['application/json']: return self.reply(403)
-        if asked!='star': return self.reply(404)
+        if asked not in('star','card'): return self.reply(404)
         if size>LIMIT: return self.reply(413)
         try: body=json.loads(sent)
         except ValueError: body=None
-        if not(len(sent)==size and type(body) is dict and set(body)=={'id','fav'} and type(body['id']) is int
-               and type(body['fav']) is bool): return self.reply(400)
+        if not(len(sent)==size and type(body) is dict): return self.reply(400)
+        if asked=='card':
+            if set(body)!={'action'} or body['action'] not in('read','write'): return self.reply(400)
+            code,said=self.server.jobs.start(body['action'])
+            if code!=202: return self.reply(code,said.encode(),TEXT)
+            return self.reply(202,json.dumps(said).encode(),'application/json')
+        if not(set(body)=={'id','fav'} and type(body['id']) is int and type(body['fav']) is bool): return self.reply(400)
+        if self.server.jobs.state['busy']: return self.reply(409,BUSY.encode(),TEXT)
         self.answer(lambda:star(self.server.folder,body['id'],body['fav']))
     def answer(self,make):
         try: shown=make()
@@ -107,15 +203,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def send_error(self,code,*args): self.reply(403)    # a method or a request line that is not supported
     def log_message(self,*args): pass                   # the request line has the secret
-def server(folder):
+def server(folder,build=None):
     web=ThreadingHTTPServer(('127.0.0.1',0),Handler)
-    web.folder=folder; web.secret=secrets.token_urlsafe(32); web.nonce=secrets.token_urlsafe(16)
+    web.folder=folder; web.jobs=Jobs(folder,build); web.secret=secrets.token_urlsafe(32); web.nonce=secrets.token_urlsafe(16)
     web.url=f'http://127.0.0.1:{web.server_port}/{web.secret}/'
     return web
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='page.py',description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--favs',metavar='FOLDER',help='games4000.db and config.bin read from the card: show its marks')
+    for name,text in(('--game','the factory copy, only read'),('--theme','the theme folder')):
+        parser.add_argument(name,metavar='FOLDER',help=f'{text}: for the write button')
     args=parser.parse_args(argv)
+    if(args.game is None)!=(args.theme is None): parser.error('--game y --theme van juntos')
+    paths=None if args.game is None else(os.path.abspath(args.game),os.path.abspath(args.theme))
     where=''
     try:
         folder=pandora.data_folder()
@@ -124,14 +224,23 @@ def main(argv=None):
             favs=last_read(folder)
             if favs and args.favs is None: where=f'la lectura guardada en {favs} (se cambia con --favs): '
             saved=load(folder,favs)[1]
-        web=server(folder)
+        web=server(folder,paths)
     except(ValueError,OSError,sqlite3.Error) as e: print(f'No abrí la página: {where}{e}',file=sys.stderr); return 1
+    code=0
     with web:
         pandora.warn(saved.rows,saved.changes)
         if not favs: print(NOTICE)
         print('Abro la página en el navegador. Para cerrarla: Ctrl-C.',flush=True)
         if not webbrowser.open(web.url): print(f'No pude abrirlo. Abrí esta dirección: {web.url}',flush=True)
         try: web.serve_forever()
-        except KeyboardInterrupt: print()
-    return 0
-if __name__=='__main__': sys.exit(main())
+        except KeyboardInterrupt: card.say('')
+        finally:
+            held={n:signal.signal(n,signal.SIG_IGN) for n in(signal.SIGINT,signal.SIGTERM,signal.SIGHUP)}
+            try: code=0 if web.jobs.close() else 1
+            finally:
+                for number,handler in held.items(): signal.signal(number,handler)
+    return code
+if __name__=='__main__':
+    def interrupt(*_): raise KeyboardInterrupt
+    for number in(signal.SIGTERM,signal.SIGHUP): signal.signal(number,interrupt)
+    sys.exit(main())
