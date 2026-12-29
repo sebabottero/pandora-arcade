@@ -4,8 +4,9 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 
 ## Unreleased
 
-- **Page:** `page.py` opens a page on the computer to browse the games by category and search them. It only shows: stars are
-  not changed there.
+- **Page:** `page.py` opens a page on the computer to browse the games by category and search them. A tap on a star is saved
+  for the next build, and the page counts the stars that are not on the console yet.
+- **Removed:** the game manager prototype (`prototipo/`), which saved nothing. The page replaces it.
 - **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
   it in the package. Arcade ones are marked to try. Not tried on the console yet.
 - **Writing the original card again:** `card.py write --card original --build` makes the package with what is on the card

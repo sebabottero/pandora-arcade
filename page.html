@@ -9,10 +9,14 @@
 [hidden]{display:none!important}
 html{scrollbar-color:var(--line) var(--bg)}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.35 system-ui,sans-serif}
-header{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:12px max(16px,calc(50% - 480px))}
+header{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:12px max(16px,calc(50% - 480px)) 6px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 input{width:100%;min-height:56px;padding:0 16px;font:inherit;font-size:21px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;caret-color:var(--yellow)}
 input::placeholder{color:var(--mute)}
+input::-webkit-search-cancel-button{-webkit-appearance:none}
+#search{position:relative}
+#search input{padding-right:56px}
+#erase{position:absolute;top:6px;right:6px;width:44px;height:44px;padding:0;background:none;border-color:transparent;color:var(--mute)}
 nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 button{min-height:44px;padding:0 11px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 button:hover{border-color:var(--mute)}
@@ -22,18 +26,20 @@ button[aria-pressed=true]{background:var(--yellow);border-color:var(--yellow);co
 ::selection{background:var(--yellow);color:#1a1500}
 small{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
 button[aria-pressed=true] small{color:inherit}
-#stopped{margin:0 0 10px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px}
+#unsent{margin:6px 0 0;min-height:1.35em;font-size:14px;color:var(--yellow);font-variant-numeric:tabular-nums}
+#stopped,#failed{margin:0 0 10px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px}
 main{max-width:992px;margin:0 auto;padding:0 16px 48px}
 #summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:16px;margin:12px 0 4px;color:var(--mute)}
 #count{margin:0}
 #legend,#notice{font-size:14px}
 #notice{margin:12px 0 4px;color:var(--mute)}
 ol{list-style:none;margin:0;padding:0;counter-reset:row}
-li{display:grid;grid-template-columns:4ch 1fr 24px;gap:12px;align-items:center;min-height:44px;padding:4px 0;border-bottom:1px solid var(--line);counter-increment:row}
+li{display:grid;grid-template-columns:4ch 1fr 44px;gap:12px;align-items:center;min-height:49px;padding:2px 0;border-bottom:1px solid var(--line);counter-increment:row}
 li::before{content:counter(row);text-align:right;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
 ol.pages li:nth-child(10n+11){border-top:2px solid var(--mute)}
 li span{min-width:0;overflow-wrap:anywhere}
-li b{color:var(--yellow);font-weight:400;font-size:20px}
+li button{width:44px;padding:0;font-size:24px;color:var(--mute);background:none;border-color:transparent}
+li button[aria-pressed=true]{color:var(--yellow);background:none;border-color:transparent}
 #empty{padding:32px 0;text-align:center}
 #empty p{margin:0 0 16px;font-size:21px}
 footer{margin-top:24px;color:var(--mute);font-size:14px}
@@ -42,8 +48,10 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 <header>
 <h1>Mi consola</h1>
 <p id="stopped" role="alert" hidden><strong>La página se detuvo.</strong> Volvé a correr page.py y usá la pestaña nueva.</p>
-<input id="q" type="search" autocomplete="off" autofocus aria-label="Buscar juego" placeholder="Buscar: mario, metal slug, kof…">
+<p id="failed" role="alert" hidden></p>
+<div id="search"><input id="q" type="search" autocomplete="off" autofocus aria-label="Buscar juego" placeholder="Buscar: mario, metal slug, kof…"><button id="erase" type="button" aria-label="Borrar la búsqueda" hidden>✕</button></div>
 <nav id="tabs" aria-label="Categorías"></nav>
+<p id="unsent" role="status"></p>
 </header>
 <main>
 <div id="summary"><p id="count" aria-live="polite">Cargando juegos…</p><span id="legend" hidden>La línea gruesa marca cada 10 juegos (una página de la consola).</span></div>
@@ -56,42 +64,81 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 const $=id=>document.getElementById(id),num=x=>x.toLocaleString('es-AR');
 /* as added.glued: capitals and digits only */
 const glued=s=>s.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-let games=[],tabs=[],rows=[],notice='',tab=0;
+let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve();
+const rows=new Map(),waiting=new Map();   /* by id: each row, and the taps not answered yet */
+let early=false;const touched=new Set();  /* the list was drawn with taps not answered, and what was tapped since */
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
-function row(game){
- const li=el('li',''),star=el('b',game.fav?'★':'');
- if(game.fav){star.title='Favorito';star.setAttribute('role','img');star.setAttribute('aria-label','Favorito')}
- li.append(el('span',game.name),star);return li;
+/* what was tapped last, until the server has answered it */
+function paint(game){
+ const star=rows.get(game.id).lastChild,fav=waiting.get(game.id)?.fav??game.fav;
+ star.ariaPressed=fav;star.textContent=fav?'★':'☆';
 }
-function draw(){
+function row(game){
+ const li=el('li',''),star=el('button','');star.type='button';star.setAttribute('aria-label','Favorito: '+game.name);
+ star.onclick=()=>tap(game.id,game.name,star.ariaPressed!='true');
+ li.append(el('span',game.name),star);rows.set(game.id,li);paint(game);return li;
+}
+/* a new answer changes stars and numbers only: the list stays as it is until the tab or the search changes */
+function update(data){
+ ({games,tabs,notice}=data);
+ for(const game of games)if(rows.has(game.id))paint(game);
+ [...$('tabs').children].forEach((b,i)=>b.lastChild.textContent=num(tabs[i][1].length));
+ const n=data.unsent;
+ $('unsent').textContent=n?`★ ${num(n)} ${n==1?'cambio':'cambios'} sin pasar a la consola`:'';
+}
+function repaint(id){const game=games.find(g=>g.id==id);if(game)paint(game)}
+/* one request at a time, so the file ends with what was tapped last */
+function tap(id,name,fav){
+ const taps=waiting.get(id)||{left:0};taps.fav=fav;taps.left++;waiting.set(id,taps);touched.add(id);
+ repaint(id);$('failed').hidden=true;
+ turn=turn.then(async()=>{
+  let data,why='page.py no respondió';
+  try{
+   /* same-origin: under the page's no-referrer, WebKit may send Origin: null, which the server refuses */
+   const r=await fetch('star',{method:'POST',referrerPolicy:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,fav})});
+   if(r.ok)data=await r.json();else why=await r.text()||'error '+r.status;
+  }catch{}
+  if(!--taps.left)waiting.delete(id);
+  if(data)update(data);
+  else{repaint(id);$('failed').textContent=`No se guardó la estrella de ${name}: ${why}`;$('failed').hidden=false}
+  if(early&&!waiting.size){early=false;draw(true)}
+ });
+}
+/* again: the same list, with every answer in: it keeps the scroll, the focus and the rows tapped since it was drawn */
+function draw(again){
  if(!tabs.length)return;
  const typed=$('q').value,q=glued(typed);
- const at=typed?games.flatMap((g,i)=>q&&g.keys.some(k=>k.includes(q))?[i]:[]):tabs[tab][1];
+ const held=document.activeElement,now=new Set(typed?[]:tabs[tab][1]);
+ const stays=g=>{const li=rows.get(g.id);return li?.isConnected&&(touched.has(g.id)||li.contains(held))};
+ const at=games.flatMap((g,i)=>(typed?q&&g.keys.some(k=>k.includes(q)):now.has(i)||again&&stays(g))?[i]:[]);
+ if(!again){early=waiting.size>0;touched.clear()}
  [...$('tabs').children].forEach((b,i)=>b.ariaPressed=!typed&&i==tab);
  $('count').textContent=`${num(at.length)} ${at.length==1?'juego':'juegos'} ${typed?'en toda la consola':tab?'en '+tabs[tab][0]:'en la consola'}`;
- $('list').replaceChildren(...at.map(i=>rows[i]));
+ $('list').replaceChildren(...at.map(i=>rows.get(games[i].id)||row(games[i])));
+ if($('list').contains(held))held.focus({preventScroll:true});
+ $('erase').hidden=!typed;
  /* console pages only on its own lists: its main list repeats the favourites on top, and a search has no pages */
  const paged=!typed&&tab>0;
  $('list').classList.toggle('pages',paged);$('legend').hidden=!paged||!at.length;
  $('empty').hidden=!!at.length;
  $('why').textContent=typed?q?`Ningún juego tiene «${typed}» en el nombre. Probá con menos letras.`:'Escribí letras o números.':`Todavía no hay juegos en ${tabs[tab][0]}.`;
  $('clear').hidden=!typed;
- scrollTo(0,0);
+ if(!again)scrollTo(0,0);
 }
 function clearSearch(){$('q').value='';draw();$('q').focus()}
-$('q').oninput=draw;
+$('q').oninput=()=>draw();
 $('q').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();clearSearch()}};
-$('clear').onclick=clearSearch;
+$('clear').onclick=$('erase').onclick=clearSearch;
 /* the header wraps on a narrow screen: what is scrolled to must stay below it */
 new ResizeObserver(()=>document.documentElement.style.scrollPaddingTop=document.querySelector('header').offsetHeight+'px').observe(document.querySelector('header'));
 setInterval(()=>fetch('ping').then(r=>$('stopped').hidden=r.ok,()=>$('stopped').hidden=false),3000);
 fetch('data').then(async r=>{
  if(!r.ok)throw new Error(await r.text());
- ({games,tabs,notice}=await r.json());
- rows=games.map(row);
- $('notice').textContent=notice;$('notice').hidden=!notice;
- tabs.forEach(([name,at],i)=>{const b=el('button',name+' ');b.type='button';b.append(el('small',num(at.length)));
+ const data=await r.json();
+ data.tabs.forEach(([name],i)=>{const b=el('button',name+' ');b.type='button';b.append(el('small',''));
   b.onclick=()=>{tab=i;$('q').value='';draw()};$('tabs').append(b)});
+ update(data);
+ $('notice').textContent=notice;$('notice').hidden=!notice;
  draw();
 }).catch(e=>$('count').textContent='No pude leer los juegos: '+e.message);
 </script>

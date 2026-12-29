@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade console. Python 3.11, plus one HTML prototype.
+Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade console. Python 3.11, plus one HTML page.
 
 ## Commands
 - Done = this is green: `python3 -m unittest discover -s tests`
@@ -11,10 +11,9 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
 - `pandora.py`: searches the games, saves favourites and categories in `changes.json`, which `build.py` applies last, and adds or removes games.
 - `added.py`: what `add` and `remove` do; the games are in `added.json` and `added/`, which `build.py` puts in the package.
-- `page.py`, `page.html`: a page served to this computer only, to browse and search the games. It saves no changes; `--favs` keeps a copy of the card read in `last-read/`.
+- `page.py`, `page.html`: a page served to this computer only, to browse and search the games. A tap on a star is saved in `changes.json`; `--favs` keeps a copy of the card read in `last-read/`.
 - `card.py`: copies a `build.py` output to the microSD, or builds it from what is on the original card (`--build`), and undoes
   it (macOS, run by the owner with sudo).
-- `prototipo/plantilla.html`: game manager prototype. It saves nothing.
 - `README.md` is for visitors; how to run each script is in `docs/usage.md`.
 - `tests/`: repo rules and script tests.
 - The scripts read their data (`meta/`, `key.bin`, `catalog.json`) next to themselves; all but `identify.py` use `PANDORA_DATA` instead when it is set, and `card.py`, `pandora.py` and `page.py` require it. That data is not in git.
@@ -30,7 +29,7 @@ Every rule in this section is either `E:` (a test fails CI when it breaks) or en
 ## Risk tiers
 | Tier | Examples | Review before merge |
 |---|---|---|
-| Low | Docs, prototype text, a test-only change | Independent reviewer report (a short one is fine) |
+| Low | Docs, page text, a test-only change | Independent reviewer report (a short one is fine) |
 | Medium | Hide rules, categories, theme, search keys | Reviewer report checked against the criteria, every criterion has a test |
 | High | Anything that writes to a card: `card.py`, `build.py`, backup, import | Reviewer report + the human reads the diff |
 

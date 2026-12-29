@@ -6,13 +6,15 @@ import json
 import os
 import shutil
 import socket
+import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_added import FACTORY, NES, Added
-from test_build import snapshot
+from test_added import FACTORY, NES, Added, factory
+from test_build import ROOT, snapshot
 from test_pandora import GAMES, Cli
 
 import build
@@ -32,18 +34,32 @@ class Server(Cli):
         self.addCleanup(web.shutdown)
         return web
 
-    def get(self, web, rest='', method='GET', secret=None, path=None, **headers):
+    def get(self, web, rest='', method='GET', secret=None, path=None, sent=None, **headers):
         headers = {'Host': f'127.0.0.1:{web.server_port}', **headers}
         conn = http.client.HTTPConnection('127.0.0.1', web.server_port, timeout=30)
         conn.putrequest(method, path or f'/{web.secret if secret is None else secret}/{rest}', skip_host=True)
         for name, value in headers.items():
             if value is not None:
                 conn.putheader(name, value)
-        conn.endheaders()
+        conn.endheaders(sent)
         answer = conn.getresponse()
         body = answer.read()
         conn.close()
         return answer.status, dict(answer.getheaders()), body.decode()
+
+    def post(self, web, sent, **more):
+        """A star as the page sends it. more replaces or, with None, drops a part of the request."""
+        headers = {'Origin': f'http://127.0.0.1:{web.server_port}', 'Content-Type': 'application/json',
+                   'Content-Length': str(len(sent)), **more}
+        return self.get(web, 'star', 'POST', sent=sent, **{k.replace('_', '-'): v for k, v in headers.items()})
+
+    def star(self, web, id, fav):
+        status, _, body = self.post(web, json.dumps(dict(id=id, fav=fav)).encode())
+        self.assertEqual(status, 200, body)
+        return json.loads(body)
+
+    def marked(self, state):
+        return {g['id'] for g in state['games'] if g['fav']}
 
     def state(self):
         status, _, body = self.get(self.serve(), 'data')
@@ -122,6 +138,150 @@ class Refusals(Server):
         self.assertIn('changes.json', body)
 
 
+class Stars(Server):
+    """A star tapped in the page. The catalog marks game 3 only; the read of the card, contra (1) only."""
+    def setUp(self):
+        super().setUp()
+        self.web = self.serve()
+
+    def read(self):
+        shutil.copytree(self.card_marks('contra'), self.data / 'last-read')
+
+    def write_changes(self, **entries):
+        self.changes.write_text(json.dumps({i[1:]: c for i, c in entries.items()}))
+
+    def tab(self, state, name):
+        return {state['games'][i]['id'] for i in dict(state['tabs'])[name]}
+
+    def test_criterion_2_a_star_is_saved_when_the_answer_arrives_and_stays(self):
+        self.assertEqual(self.marked(self.star(self.web, 1, True)), {1, 3})
+        self.assertEqual(self.saved(), {'1': dict(game='contra', fav=True)})
+        self.assertEqual(self.marked(self.star(self.web, 3, False)), {1})
+        self.assertEqual(build.read_changes(self.changes),
+                         {'1': dict(game='contra', fav=True), '3': dict(game='mm3', fav=False)})
+        self.assertEqual(self.marked(self.state()), {1})
+
+    def test_criterion_2_with_a_read_back_to_its_mark_drops_the_change_and_keeps_the_category(self):
+        self.read()
+        self.write_changes(_2=dict(game='scontra', cat='Peleas'))
+        kept = self.saved()['2']
+        self.star(self.web, 2, True)
+        self.assertEqual(self.saved()['2'], dict(kept, fav=True))
+        self.star(self.web, 2, False)
+        self.assertEqual(self.saved(), {'2': kept})
+        self.star(self.web, 1, False)
+        self.assertEqual(self.saved()['1'], dict(game='contra', fav=False))
+        self.star(self.web, 1, True)
+        self.assertEqual(self.saved(), {'2': kept})
+
+    def test_criterion_2_without_a_read_the_mark_of_the_catalog_is_the_known_one(self):
+        self.star(self.web, 3, False)
+        self.assertEqual(self.saved(), {'3': dict(game='mm3', fav=False)})
+        self.star(self.web, 3, True)
+        self.assertEqual(self.saved(), {})
+        self.star(self.web, 1, False)
+        self.assertEqual(self.saved(), {})
+
+    def test_criterion_2_the_counter_has_the_stars_that_differ_from_the_read_or_all_without_one(self):
+        self.assertEqual(self.state()['unsent'], 0)
+        self.write_changes(_1=dict(game='contra', fav=True), _3=dict(game='mm3', fav=True),
+                           _2=dict(game='scontra', cat='Peleas'), _4=dict(game='hidden', fav=True),
+                           _6=dict(game='other', fav=True))
+        self.assertEqual(self.state()['unsent'], 2)
+        self.read()
+        self.assertEqual(self.state()['unsent'], 1)          # 1 is as read
+        self.assertEqual(self.star(self.web, 3, False)['unsent'], 0)
+        self.assertEqual(self.star(self.web, 2, True)['unsent'], 1)
+
+    def test_criterion_2_the_answer_has_the_tabs_of_a_new_request(self):
+        state = self.star(self.web, 6, True)
+        self.assertEqual((self.tab(state, 'Favoritos'), self.tab(state, 'Deportes')), ({3, 6}, set()))
+        self.assertEqual(state, self.state())
+        state = self.star(self.web, 6, False)
+        self.assertEqual((self.tab(state, 'Favoritos'), self.tab(state, 'Deportes')), ({3}, {6}))
+        self.assertEqual(state, self.state())
+
+    def test_criterion_2_an_entry_of_another_game_with_that_id_is_replaced(self):
+        self.write_changes(_6=dict(game='other', fav=True, cat='Peleas'), _1=dict(game='other', cat='Naves'))
+        self.star(self.web, 6, True)
+        self.assertEqual(self.saved()['6'], dict(game='golf', fav=True))
+        self.star(self.web, 1, False)
+        self.assertEqual(self.saved(), {'6': dict(game='golf', fav=True)})
+
+    def unchanged(self, status, sent=b'{"id": 1, "fav": true}', message='', **more):
+        before = self.changes.read_bytes()
+        got, _, body = self.post(self.web, sent, **more)
+        self.assertEqual((got, self.changes.read_bytes()), (status, before), body)
+        self.assertIn(message, body)
+        return body
+
+    def test_criterion_2_a_game_not_shown_or_a_bad_request_changes_nothing(self):
+        self.write_changes(_3=dict(game='mm3', fav=False))
+        for id in (4, 99, -1):                              # hidden and unknown
+            with self.subTest(id=id):
+                self.unchanged(404, json.dumps(dict(id=id, fav=True)).encode(), 'lista')
+        for sent in (b'', b'{', b'\xff', b'[1, true]', b'null', b'{"id": "1", "fav": true}', b'{"id": true, "fav": true}',
+                     b'{"id": 1.0, "fav": true}', b'{"id": 1, "fav": 1}', b'{"id": 1}', b'{"fav": true}',
+                     b'{"id": 1, "fav": true, "cat": "Naves"}'):
+            with self.subTest(sent):
+                self.unchanged(400, sent)
+        with self.subTest('too big'):                       # one over the limit: the server leaves nothing unread
+            self.unchanged(413, b'{"id": 1, "fav": true}'.ljust(page.LIMIT + 1))
+        for length in (None, 'x', '-1', '0', '9' * 20):     # nothing is sent: the server would not read it
+            with self.subTest(length=length):
+                self.unchanged(400, b'', Content_Length=length)
+
+    def test_criterion_2_a_body_shorter_than_its_length_changes_nothing(self):
+        self.write_changes()
+        own = f'127.0.0.1:{self.web.server_port}'
+        with socket.create_connection(self.web.server_address, timeout=30) as raw:
+            raw.sendall(f'POST /{self.web.secret}/star HTTP/1.1\r\nHost: {own}\r\nOrigin: http://{own}\r\n'
+                        'Content-Type: application/json\r\nContent-Length: 90\r\n\r\n{"id": 1, "fav": true}'.encode())
+            raw.shutdown(socket.SHUT_WR)
+            self.assertIn(b' 400 ', raw.makefile('rb').readline())
+        self.assertEqual(self.saved(), {})
+
+    def test_criterion_2_a_failed_save_says_why_and_changes_nothing(self):
+        self.write_changes()
+        with mock.patch.object(os, 'replace', side_effect=OSError('disk full')):
+            self.unchanged(500, message='disk full')
+        self.changes.write_text('{')
+        self.unchanged(500, message='changes.json')
+
+    def test_criterion_2_a_star_and_a_command_at_the_same_time_lose_no_change(self):
+        """The command starts when the star has read the file and has not saved it yet."""
+        read, second = build.read_changes, []
+
+        def read_then_start_a_command(path):
+            changes = read(path)
+            if not second:
+                # its own process, so it needs the same patch as Fake: no listed classics in the fake catalog
+                code = "import sys,classics,pandora; classics.apply=lambda c: c; sys.exit(pandora.main(['fav','2']))"
+                second.append(subprocess.Popen([sys.executable, '-c', code], cwd=ROOT, stdout=subprocess.DEVNULL))
+                self.addCleanup(second[0].kill)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    second[0].wait(2)   # without a lock it ends here, and the star then saves over its change
+            return changes
+
+        with mock.patch.object(build, 'read_changes', read_then_start_a_command):
+            self.star(self.web, 1, True)
+        self.assertEqual(second[0].wait(60), 0)
+        self.assertEqual(sorted(self.saved()), ['1', '2'])
+
+    def test_criterion_7_a_star_from_anywhere_but_the_page_is_refused(self):
+        self.write_changes()
+        port = self.web.server_port
+        refused = dict(wrong_secret=dict(secret='x' * len(self.web.secret)),
+                       foreign_origin=dict(Origin='http://example.com'), null_origin=dict(Origin='null'),
+                       no_origin=dict(Origin=None), rebinding=dict(Host=f'evil.example:{port}'), no_host=dict(Host=None),
+                       form=dict(Content_Type='application/x-www-form-urlencoded'), text=dict(Content_Type='text/plain'),
+                       no_type=dict(Content_Type=None))
+        for name, more in refused.items():
+            with self.subTest(name):
+                self.assertEqual(self.unchanged(403, **more), '')
+        self.assertEqual(self.star(self.web, 1, True)['unsent'], 1)      # the same request, from the page
+
+
 class Run(Added, Server):
     """page.py as the user runs it, without opening a browser or waiting for requests."""
     def setUp(self):
@@ -139,8 +299,18 @@ class Run(Added, Server):
             code = page.main(list(args))
         return code, out.getvalue()
 
-    def marked(self, state):
-        return {g['id'] for g in state['games'] if g['fav']}
+    def test_criterion_2_a_star_on_an_added_game_or_one_with_a_copy_saves_its_catalog_name(self):
+        self.ok('add', self.file('my game.nes', NES))
+        catalog = [*FACTORY, factory(10, 'Old Game', 'NES', 9, '.nes', 'roms', 'Old Game', copy=['a.bin', 'roms/Old Game.nes'])]
+        self.write_catalog(catalog)
+        rows = catalog + [build.added_row(g) for g in build.read_added(self.data / 'added.json')['games']]
+        web = self.serve()
+        for id in (10, 100000):
+            self.star(web, id, True)
+        self.assertEqual({i: c['game'] for i, c in self.saved().items()},
+                         {str(r['id']): r['game'] for r in rows if r['id'] in (10, 100000)})
+        self.assertEqual(self.saved()['10']['game'], 'Old Game')        # on the card it is OldGame
+        self.assertEqual(build.stale(rows, build.read_changes(self.changes)), [])
 
     def test_criterion_1_each_tab_has_the_rows_of_the_database_that_build_py_writes_in_order(self):
         self.ok('add', self.file('mine.nes', NES), '--cat', 'Peleas')
