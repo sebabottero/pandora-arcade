@@ -19,6 +19,8 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
   journals that reached `writing` are replayed in order: a finished one leaves its package, an undone one what it restored and
   none of what it added, starting at the last one that found the card in factory state. Each of those files must have that hash, except `config.bin` (16 bytes per game of the card's list)
   and `rcp_roms` (positions of that list), which the console rewrites. Else the image check decides, else it stops.
+- An added file that the console changed is kept by `undo`, which records its hash. Until a later write replaces it, it may
+  have exactly that content or be gone. The next write that has the file replaces it, after saving a copy; `undo` of that write brings it back.
 - `--build` builds the package with `build.py`: with `games4000.db`, `config.bin` and `rcp_roms` of a written card, and with
   none of them while the card is on the factory list (equal to the image, or every write undone).
 - The package built is saved next to the journal before it says `writing`. A cut is finished with those bytes, checked
@@ -26,6 +28,9 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
 - A saved favourite (`changes.json`) stops counting once written to the real original card: after the compare and the 0x83,
   before `done`. Only an entry that still has that value. `undo` puts it back, unless there is a newer value or the game is
   gone. Categories are never consumed.
+- Once the card is compared and back to 0x83, the command that then fails never says the card may be half written. If
+  `changes.json` cannot be updated, `write` warns and ends `done`: the favourites stay saved for the next write. In `undo`
+  the journal stays `undoing`, as only a repeated `undo` can put them back.
 - Test card: `--from` names the package it holds now. Its game list and favourites must match.
 - Saving happens with the partition mounted read only. It is mounted read-write only after the journal says `writing`,
   and by then the save is complete and the free space checked.
@@ -50,7 +55,13 @@ It accepts one disk, chosen by size and by its partition table, and saves everyt
   an undo it does not, as mounting read-write changes the file system. Later writes use `--build`, approved by the owner on
   2026-12-28. Keeping the image check for them would have made the first write the only one.
 - A game taken out with `remove` leaves its file on the card, unused: no delete on the only original card.
-- If the console writes a file of the package that was not seen yet (a `.cfg`, say), the next write stops and names it.
+- If the console changes or writes a file of the package (a `.cfg`, say) other than `config.bin` and `rcp_roms`, the next
+  write stops and names it. If the last write added or replaced that file, `undo` frees it: it keeps an added one, and puts
+  back a replaced one with a copy of the change. The console may change it again.
+- Known limit: a removed game leaves its files on the card. If the console changes one after a later write finished, the
+  last journal does not name it as added, so `undo` does not help and writes keep stopping.
+- Known limit: after `undo`, if the console changes or deletes a file that `undo` restored, writes stop and another `undo`
+  has nothing left to do.
 - `PANDORA_DATA` is required: a save next to the script would be lost with a worktree.
 - A rehearsal (`--image`) keeps its own saves: an image of the card has the same volume serial number.
 - Do not pull the original card while its files are saved (seconds). Back in the Mac with type 0x0C, macOS mounts it by itself

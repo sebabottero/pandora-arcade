@@ -165,14 +165,16 @@ def since_factory(written):
 
 
 def expected(written):
-    """What the finished writes and undos left on the card: path -> hash, or None for a file that must not be there.
-    The card ignores the letter case, so two spellings are one file and the last one wins."""
+    """What the finished writes and undos left on the card: path -> the hashes it may have, None for not being there.
+    A file that undo kept, as the console had changed it, may have that content or be gone. The card ignores the letter case, so two spellings are one file and the last one wins."""
     want = {}
     for _, journal in written:
         if journal['state'] == 'undone':
-            left = [*journal['replaced'].items(), *((rel, None) for rel in journal['added'])]
+            kept = journal.get('kept', {})
+            left = [(rel, (old,)) for rel, old in journal['replaced'].items()]
+            left += [(rel, (kept.get(rel), None)) for rel in journal['added']]
         else:
-            left = journal['package'].items()
+            left = [(rel, (new,)) for rel, new in journal['package'].items()]
         for rel, wanted in left:
             want[rel.casefold()] = rel, wanted
     return dict(want.values())
@@ -183,7 +185,7 @@ def differences(card, want):
     wrong = []
     for rel, wanted in want.items():
         data = read(card / rel)
-        if rel not in PLAYED and wanted != (None if data is None else sha(data)):
+        if rel not in PLAYED and (None if data is None else sha(data)) not in wanted:
             wrong.append(rel)
     if DB not in wrong:     # without the right game list the shapes cannot be told
         rows = count_games(card / DB)
@@ -465,6 +467,7 @@ class Run:
     def __init__(self, args):
         self.args = args
         self.half_done = False  # True from the moment the card may hold a mix
+        self.ready = None       # once the card is compared and closed: what is left to do
         data = os.environ.get('PANDORA_DATA')
         if not data:    # never next to the script: a save in a worktree would be lost with it
             raise Stop('falta PANDORA_DATA, la carpeta de datos donde se guardan las copias: '
@@ -509,12 +512,12 @@ class Run:
         """The package of a --build that was cut, never built again: the card is half way to that one."""
         if journal['state'] == 'undoing':
             restore(self.disk)
-            raise Stop('hay un "undo" sin terminar y la tarjeta puede estar a medias: ejecuta "undo".')
+            raise Stop('hay un "undo" sin terminar: ejecuta "undo" antes de jugar o de escribir otra vez.')
         package = {rel: read(folder / 'package' / rel) for rel in journal['package']}
         if any(data is None or sha(data) != journal['package'][rel] for rel, data in package.items()):
             restore(self.disk)
             raise Stop(f'falta o está dañado el paquete guardado en {folder} y la tarjeta puede estar a medias: '
-                       'termínala con el paquete que usaste (sin --build) o usa "undo".')
+                       'usa "undo" para volver atrás. Solo si empezaste esta copia sin --build, termínala con ese paquete.')
         say('Termino con el paquete guardado. Lo que hayas marcado después queda para la próxima escritura.')
         return package
 
@@ -620,6 +623,7 @@ class Run:
 
     def finish(self, folder, journal, state):
         self.saves.set(folder, journal, state)
+        self.ready = 'Si no se expulsó, expúlsala desde el Finder.'
         try:
             self.disk.eject()
         except (OSError, subprocess.CalledProcessError):
@@ -700,7 +704,13 @@ class Run:
             tidy(card, package)
             say('Comprobando...')
             compare(self.disk, journal['package'])
-        self.consume(journal)
+        self.ready = 'No actualicé changes.json: ejecuta otra vez el mismo comando antes de jugar.'
+        try:
+            self.consume(journal)
+        except (OSError, ValueError) as e:      # they stay saved: the next write applies them again
+            say(f'Aviso: la tarjeta está lista, pero no pude actualizar changes.json ({e}). Los favoritos guardados '
+                'siguen ahí y la próxima escritura los vuelve a aplicar.')
+        self.ready = 'No pude anotar que terminé: ejecuta otra vez el mismo comando antes de jugar.'
         self.finish(folder, journal, 'done')
         say(f'LISTO: escribí y comprobé {len(package)} archivos. Saca la tarjeta y pruébala en la consola.\n'
             f'Lo que había está en {folder}')
@@ -721,7 +731,7 @@ class Run:
             say('El último intento no cambió la tarjeta: deshago la escritura anterior.')
         say(f'Deshago la escritura guardada en {folder}')
         replaced, added = journal['replaced'], journal['added']
-        changed, kept = [], []
+        changed, kept = [], {}
         self.saves.set(folder, journal, 'undoing')
         with opened(self.disk):
             card = mount(self.disk)
@@ -741,14 +751,18 @@ class Run:
                 if now == new or half(now, new):
                     os.remove(card / rel)
                 else:
-                    kept.append(rel)
+                    kept[rel] = sha(now)
             tidy(card, journal['package'])
             for rel in sorted(journal['added_folders'], reverse=True):  # the deepest first
                 if (card / rel).is_dir() and not os.listdir(card / rel):
                     os.rmdir(card / rel)
             say('Comprobando...')
-            compare(self.disk, replaced, [rel for rel in added if rel not in kept])
+            journal['kept'] = kept      # saved with "undone": the next write takes these as they are
+            compare(self.disk, {**replaced, **kept}, [rel for rel in added if rel not in kept])
+        # only a repeated undo can put the favourites back, so the journal stays "undoing"
+        self.ready = 'No actualicé changes.json: corrige el error y ejecuta otra vez "undo" antes de jugar.'
         self.put_back(journal)
+        self.ready = 'No pude anotar que terminé: ejecuta otra vez "undo" antes de jugar.'
         self.finish(folder, journal, 'undone')
         if changed:
             say(f"Eran distintos (cambiados en la consola o a medias): {', '.join(changed)}. "
@@ -778,7 +792,9 @@ def main(argv):
     except (Exception, KeyboardInterrupt) as e:
         why = e if isinstance(e, Stop) else 'interrumpido' if isinstance(e, KeyboardInterrupt) else repr(e)
         say(f'PARADO: {why}')
-        if run and run.half_done:
+        if run and run.ready:
+            say(f'La tarjeta está lista para la consola. {run.ready}')
+        elif run and run.half_done:
             say('La tarjeta puede estar a medias. Siguiente paso: ejecuta otra vez el mismo comando para terminar, '
                 'o "undo" para volver atrás.')
         else:

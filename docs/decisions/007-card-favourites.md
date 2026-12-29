@@ -7,8 +7,11 @@ The owner edits the favourites on the console, and a new package replaced them w
 added GBA game did not start on the console, while a factory GBA game did.
 
 ## Decision
-- `build.py` takes an optional last argument: a folder with the `games4000.db` and `config.bin` read from the card. Its marks
-  replace those of the catalog. A marked game that is not listed stops the build.
+- `build.py` takes an optional last argument: a folder with the `games4000.db`, `config.bin` and `rcp_roms` read from the
+  card. Its marks replace those of the catalog. A marked game that is not listed stops the build.
+- The per-game settings (the other numbers of `config.bin`) and the recent games (`rcp_roms`, when the folder has it) come
+  from that folder too. An added game whose emulator changed keeps its mark and its place in the recents, and takes the
+  settings of its new model.
 - An added game (`copy` in the catalog) gets a file name with letters and digits only, in its row too. A GBA one also gets a
   `.cfg` with the settings of a factory GBA game.
 

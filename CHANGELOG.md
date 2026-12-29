@@ -11,6 +11,9 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 - **Writing the original card again:** `card.py write --card original --build` makes the package with what is on the card
   (favourites, recent games and settings) plus what was saved on the computer. `undo` still takes it back. A saved favourite
   stops counting once it is on the card.
+- **Fixes to writing the card:** a file the console changed and `undo` kept no longer blocks the next write. A failure to
+  update `changes.json` is no longer reported as a half written card. A game added again with another emulator takes that
+  emulator's settings, not the old ones on the card.
 
 ## 1.1.0 · 2026-12-28
 
