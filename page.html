@@ -26,7 +26,26 @@ button[aria-pressed=true]{background:var(--yellow);border-color:var(--yellow);co
 ::selection{background:var(--yellow);color:#1a1500}
 small{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
 button[aria-pressed=true] small{color:inherit}
-#unsent{margin:6px 0 0;min-height:1.35em;font-size:14px;color:var(--yellow);font-variant-numeric:tabular-nums}
+#card{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-top:8px}
+#unsent{flex:1 1 220px;margin:0;font-size:15px;color:var(--yellow);font-variant-numeric:tabular-nums}
+#write.pending{border:2px solid var(--yellow);color:var(--yellow);font-weight:700}
+button:disabled{opacity:.45;cursor:default;filter:none}
+#job{display:flex;gap:12px;align-items:flex-start;margin:8px 0 2px;padding:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#job.good{background:#12331f;border-color:#5fd38d}
+#job.bad{background:#4a1620;border-color:#ff8a9a}
+#job div{flex:1;min-width:0;max-height:34vh;overflow:auto;overflow-wrap:anywhere}
+#job p{margin:0;white-space:pre-line}
+#job-title{font-weight:700}
+#job.unready #job-title{font-size:23px;color:#ffb3bf}
+#spin{flex:none;width:22px;height:22px;margin-top:2px;border:3px solid var(--line);border-top-color:var(--yellow);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#spin{animation:none}}
+dialog{width:min(440px,calc(100% - 32px));padding:20px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:14px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 8px;font-size:21px}
+dialog p{margin:0 0 18px;white-space:pre-line}
+dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+#yes{background:var(--yellow);border-color:var(--yellow);color:#1a1500;font-weight:700}
 #stopped,#failed{margin:0 0 10px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px}
 main{max-width:992px;margin:0 auto;padding:0 16px 48px}
 #summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:16px;margin:12px 0 4px;color:var(--mute)}
@@ -51,7 +70,8 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 <p id="failed" role="alert" hidden></p>
 <div id="search"><input id="q" type="search" autocomplete="off" autofocus aria-label="Buscar juego" placeholder="Buscar: mario, metal slug, kof…"><button id="erase" type="button" aria-label="Borrar la búsqueda" hidden>✕</button></div>
 <nav id="tabs" aria-label="Categorías"></nav>
-<p id="unsent" role="status"></p>
+<div id="card"><p id="unsent" role="status"></p><button id="read" type="button">↓ Traer de la tarjeta</button><button id="write" type="button">↑ Pasar a consola</button></div>
+<div id="job" role="status" hidden><span id="spin" aria-hidden="true"></span><div><p id="job-title"></p><p id="job-text"></p></div><button id="job-close" type="button" aria-label="Cerrar el aviso">✕</button></div>
 </header>
 <main>
 <div id="summary"><p id="count" aria-live="polite">Cargando juegos…</p><span id="legend" hidden>La línea gruesa marca cada 10 juegos (una página de la consola).</span></div>
@@ -60,18 +80,19 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 <div id="empty" hidden><p id="why"></p><button id="clear" type="button">Borrar la búsqueda</button></div>
 <footer>No incluye Recientes, ni los favoritos que cambies después en la consola.</footer>
 </main>
+<dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-text"></p><div><button id="no" type="button"></button><button id="yes" type="button"></button></div></dialog>
 <script nonce="NONCE">
 const $=id=>document.getElementById(id),num=x=>x.toLocaleString('es-AR');
 /* as added.glued: capitals and digits only */
 const glued=s=>s.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve();
+let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve(),unsent=0,busy=false;
 const rows=new Map(),waiting=new Map();   /* by id: each row, and the taps not answered yet */
 let early=false;const touched=new Set();  /* the list was drawn with taps not answered, and what was tapped since */
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 /* what was tapped last, until the server has answered it */
 function paint(game){
  const star=rows.get(game.id).lastChild,fav=waiting.get(game.id)?.fav??game.fav;
- star.ariaPressed=fav;star.textContent=fav?'★':'☆';
+ star.ariaPressed=fav;star.textContent=fav?'★':'☆';star.disabled=busy;
 }
 function row(game){
  const li=el('li',''),star=el('button','');star.type='button';star.setAttribute('aria-label','Favorito: '+game.name);
@@ -83,7 +104,9 @@ function update(data){
  ({games,tabs,notice}=data);
  for(const game of games)if(rows.has(game.id))paint(game);
  [...$('tabs').children].forEach((b,i)=>b.lastChild.textContent=num(tabs[i][1].length));
- const n=data.unsent;
+ const n=unsent=data.unsent;
+ $('write').classList.toggle('pending',n>0);
+ $('notice').textContent=notice;$('notice').hidden=!notice;
  $('unsent').textContent=n?`★ ${num(n)} ${n==1?'cambio':'cambios'} sin pasar a la consola`:'';
 }
 function repaint(id){const game=games.find(g=>g.id==id);if(game)paint(game)}
@@ -125,6 +148,62 @@ function draw(again){
  $('clear').hidden=!typed;
  if(!again)scrollTo(0,0);
 }
+/* the card: page.py runs card.py and keeps what became of it, so a reload finds it again */
+const DOING={read:'Trayendo las estrellas de la tarjeta…',write:'Pasando a la consola…'};
+function lock(on){
+ busy=on;$('read').disabled=$('write').disabled=on;
+ for(const id of rows.keys())repaint(id);
+}
+function panel(kind,title,text){
+ $('job').className=kind;$('job').hidden=false;
+ $('job-title').textContent=title;$('job-text').textContent=text;
+ $('spin').hidden=$('job-close').hidden=false;
+ $(kind=='working'?'job-close':'spin').hidden=true;
+}
+function working(action){lock(true);panel('working',DOING[action],'Escribí la contraseña de tu Mac en la ventana que se abrió. No saques la tarjeta ni cierres page.py.')}
+function result(job){
+ if(job.done)return panel('good',job.action=='read'?'✓ Listo: estas son las estrellas de la tarjeta.':'✓ Listo: ya está en la tarjeta. Sacala y probala en la consola.',job.message);
+ /* card.py says "the same command": here that is the same button */
+ const again=job.action=='write'&&job.half?'\n«Pasar a consola» otra vez termina lo que quedó a medias. Para volver atrás: card.py undo en la terminal.':
+  job.unready?`\n«${job.action=='read'?'Traer de la tarjeta':'Pasar a consola'}» otra vez la deja lista.`:'';
+ panel(job.unready?'bad unready':'bad',job.unready?'La tarjeta NO está lista para la consola':job.action=='read'?'No pude traer la tarjeta':'No pude pasar a la consola',job.message+again);
+}
+async function fresh(){
+ const r=await fetch('data');
+ if(!r.ok)throw new Error(await r.text());
+ update(await r.json());touched.clear();draw(true);
+}
+async function follow(){
+ let job;
+ try{job=await (await fetch('card')).json()}catch{return setTimeout(follow,2000)}
+ if(job.busy){working(job.action);return setTimeout(follow,1000)}
+ lock(false);
+ if(!job.action)return $('job').hidden=true;
+ try{await fresh()}catch(e){job.message+='\nNo pude volver a leer los juegos: '+e.message}
+ result(job);
+}
+function ask(title,text,yes,no,then){
+ $('ask-title').textContent=title;$('ask-text').textContent=text;$('yes').textContent=yes;$('no').textContent=no;
+ $('yes').onclick=()=>{$('ask').close();then()};
+ $('ask').showModal();
+}
+function card(action){
+ working(action);$('failed').hidden=true;
+ turn=turn.then(async()=>{                      /* behind the taps in flight: they are saved first */
+  let why='page.py no respondió';
+  try{
+   const r=await fetch('card',{method:'POST',referrerPolicy:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});
+   if(r.status==202)return follow();
+   why=await r.text()||'error '+r.status;
+  }catch{}
+  lock(false);$('job').hidden=true;
+  ask(action=='read'?'Traer de la tarjeta':'Pasar a consola',why,'Probar otra vez','Cerrar',()=>card(action));
+ });
+}
+$('read').onclick=()=>card('read');
+$('write').onclick=()=>ask('¿Pasar a la consola?',(unsent?`★ ${num(unsent)} ${unsent==1?'cambio':'cambios'} de estrellas sin pasar.`:'No hay cambios de estrellas sin pasar.')+'\nSe vuelve a escribir la tarjeta. Tarda varios minutos: no la saques.','Pasar a consola','Cancelar',()=>card('write'));
+$('no').onclick=()=>$('ask').close();
+$('job-close').onclick=()=>$('job').hidden=true;
 function clearSearch(){$('q').value='';draw();$('q').focus()}
 $('q').oninput=()=>draw();
 $('q').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();clearSearch()}};
@@ -138,8 +217,8 @@ fetch('data').then(async r=>{
  data.tabs.forEach(([name],i)=>{const b=el('button',name+' ');b.type='button';b.append(el('small',''));
   b.onclick=()=>{tab=i;$('q').value='';draw()};$('tabs').append(b)});
  update(data);
- $('notice').textContent=notice;$('notice').hidden=!notice;
  draw();
+ follow();
 }).catch(e=>$('count').textContent='No pude leer los juegos: '+e.message);
 </script>
 </html>
