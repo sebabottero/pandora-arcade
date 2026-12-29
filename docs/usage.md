@@ -18,9 +18,8 @@ python3 catalog.py <GAME folder> <review.md>                     # review marks:
 python3 theme.py <factory GAME folder> <theme folder>            # needs Pillow
 python3 build.py <GAME folder> <output folder> <theme folder>       # needs Pillow
 python3 pandora.py find MARIO                                    # search, change and add games for build.py: see below
-python3 page.py                                                  # browse and search them in the browser: see below
+python3 page.py                                                  # browse, search and star them in the browser: see below
 python3 preview.py <GAME folder> <output prefix> MARIO <theme folder> [language]   # needs Pillow and ffmpeg
-python3 prototipo/armar.py                                       # fills the game manager prototype
 ```
 
 `build.py` writes only what changes (database, config files, theme and a few copied files), to be copied over the files at the root of the card's partition 3.
@@ -37,7 +36,7 @@ See `decisions/009-theme-languages.md`.
 ## Data folder
 
 The scripts read and write their data (`meta/`, `key.bin`, `catalog.json`, `fonts/`, `icons/`) next to themselves.
-`catalog.py`, `theme.py`, `build.py`, `preview.py` and `prototipo/armar.py` use `PANDORA_DATA` instead when it is set.
+`catalog.py`, `theme.py`, `build.py` and `preview.py` use `PANDORA_DATA` instead when it is set.
 `identify.py` always uses its own folder. `card.py`, `pandora.py` and `page.py` need `PANDORA_DATA` and stop without it.
 That data is not in this repo: no ROMs, factory art, image key or card copies.
 
@@ -46,9 +45,10 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/`: `nes_nointro.dat`, `nes_genre.dat`, `fbneo.dat`, `fbneo_ng.dat`, `mame2010.xml`, `mame2003plus.xml`, `catver.ini` | `identify.py`, from the folder of the script |
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
-| `changes.json`, written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
+| `changes.json`, written by `pandora.py` and by the stars of `page.py` | `build.py`, `pandora.py`, `page.py` |
 | `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
-| `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` | `page.py` |
+| `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` and its two card buttons | `page.py` |
+| `copias-tarjeta/`, what each write replaced, written by `card.py` | `card.py`, `page.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
 
 The review file of `catalog.py` marks NES games to keep although they are in Japanese or Chinese: ``- [x] name `id` ``. The lists in
@@ -118,18 +118,38 @@ See `decisions/010-added-games.md`.
 ```sh
 python3 page.py                   # opens the page in the browser; Ctrl-C closes it
 python3 page.py --favs <folder>   # with the stars read from the card (games4000.db and config.bin)
+<python with Pillow> page.py --game <factory GAME folder> --theme <theme folder>   # both card buttons
 ```
 
 - **What it shows:** a tab for all the games, one for the favourites and one for each category, in the order of the console.
   The search box finds any part of a name, in every category, as `find` does.
   The tab for all the games lists each one once, while the console repeats the favourites on top of its own list.
-- **Read only:** stars cannot be tapped, and nothing reaches `changes.json` or the card. Reload to see what `pandora.py` saved.
+- **Tap a star** to mark or unmark a game: it is saved at once in `changes.json`, for the next `build.py`, as `fav` and `unfav`
+  do. It reaches the card with "Pasar a consola". A saved category of that game stays. A star tapped back to its last known mark (that of the
+  read of the card, else of the catalog) drops the saved favourite, so the console keeps its own. If saving fails, the star
+  goes back and the page says why.
+- **Pending stars:** the page counts the saved stars that differ from the last read of the card, or all of them when there is
+  no read. Category changes are not counted.
+- **Rows stay put:** an unmarked game stays in Favoritos, and a marked one in Deportes, until the tab or the search changes.
+  Reload to see what `pandora.py` saved.
+- **"Traer de la tarjeta"** reads the favourites of the original card: the stars are then those of the card plus the pending
+  ones, and for the same game the computer wins. It only takes a card that `card.py` has written before (`card.py read`).
+- **"Pasar a consola"** asks for confirmation and runs `card.py write --card original --build`, with all its checks and its
+  save. It needs `--game` and `--theme`. The pending changes are cleared only when the write ends well.
+- **Password:** both buttons run `card.py` with `sudo`, which asks for the Mac's password in a dialog of macOS
+  (`askpass.py`). The page never sees it. macOS only.
+- **While it works** the stars are disabled and nothing else can start. Do not pull the card. Ctrl-C does not stop a write:
+  `page.py` waits for it to end. To finish a cut write press the same button again; `undo` is in the terminal.
+- **Without the card** the page says so and nothing changes.
+- **After a write to the card** from the terminal, run `page.py --favs <copy folder>/package`: until then the page compares
+  with the read it had.
 - **Stars:** those of the last `--favs`, which is checked and copied to `last-read/`, and the saved changes. A folder that
   does not fit the games stops the command and the last copy stays. Without any copy they are those of the catalog, and the
   page says so.
 - **Only this computer:** it listens on 127.0.0.1, under an address with a secret that changes on each run.
 
-The page and its messages are in Spanish. See `decisions/011-local-page.md`.
+The page and its messages are in Spanish. See `decisions/011-local-page.md`,
+`decisions/012-page-stars.md` and `decisions/013-page-card.md`.
 
 ### Category buttons
 
@@ -203,11 +223,14 @@ sudo PANDORA_DATA=<data folder> python3 card.py write --card original <PACKAGE>
 # put back what was there before the last write: the line of the card that was written
 sudo PANDORA_DATA=<data folder> python3 card.py undo --card test
 sudo PANDORA_DATA=<data folder> python3 card.py undo --card original
+# copy games4000.db and config.bin of a card written before into an empty folder; no file on the card is written
+sudo PANDORA_DATA=<data folder> python3 card.py read --card original <empty folder>
 ```
 
 - What the package replaces is saved first, in `<data folder>/copias-tarjeta/`. Do not delete it while you may want to undo.
 - After a cut (card pulled, Ctrl-C, power), run the same command again to finish, or `undo` to go back.
 - The messages are in Spanish. `PARADO` says what was not done and `LISTO` that the card can go to the console.
+- A second `card.py` stops while one is working.
 - To rehearse, attach a disk image of the card's size and add `--image diskN`, without `sudo`.
 
 A `PACKAGE` goes to the original card only while it equals its image; later writes take `--build`. See

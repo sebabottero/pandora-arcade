@@ -3,10 +3,13 @@
 Usage: sudo PANDORA_DATA=<data folder> python3 card.py write --card test|original PACKAGE [--from FOLDER]
        sudo PANDORA_DATA=<data folder> python3 card.py write --card original --build GAME THEME
        sudo PANDORA_DATA=<data folder> python3 card.py undo --card test|original
+       sudo PANDORA_DATA=<data folder> python3 card.py read --card original OUT
 --build makes the package with what is on the card: its favourites, recent games and settings, plus what pandora.py saved.
 GAME is the factory copy (only read) and THEME the theme folder; it needs Pillow.
 --image diskN rehearses on an attached disk image, without sudo. --from (test card only) is the package on the card now.
-What is replaced is saved first under PANDORA_DATA/copias-tarjeta/. Rules: docs/decisions/006-card-script.md."""
+read copies games4000.db and config.bin of a card written before to OUT, an empty folder, and writes no file on it.
+What is replaced is saved first under PANDORA_DATA/copias-tarjeta/. Rules: docs/decisions/006-card-script.md and
+013-page-card.md."""
 import argparse, contextlib, fcntl, hashlib, json, os, plistlib, re, shutil, signal, sqlite3, struct, subprocess, sys
 import tempfile, time
 from pathlib import Path
@@ -221,6 +224,17 @@ def load_package(folder):
     return files
 
 
+def plugged(kind):
+    """The disks that look like that card. Needs no root."""
+    found = []
+    for name in Disk.external():
+        info = Disk.info(name)
+        if (info.get('TotalSize') == SIZES[kind] and info.get('BusProtocol') == 'USB'
+                and info.get('Internal') is False and info.get('RemovableMedia') is True):
+            found.append(name)
+    return found
+
+
 def find(kind, image):
     """The one disk this run may touch. Never guesses."""
     size = SIZES[kind]
@@ -238,12 +252,7 @@ def find(kind, image):
         return image
     if os.geteuid() != 0:
         raise Stop('ejecútalo con sudo')
-    found = []
-    for name in Disk.external():
-        info = Disk.info(name)
-        if (info.get('TotalSize') == size and info.get('BusProtocol') == 'USB'
-                and info.get('Internal') is False and info.get('RemovableMedia') is True):
-            found.append(name)
+    found = plugged(kind)
     if not found:
         raise Stop(f'no encuentro la tarjeta "{kind}" ({size / 1e9:.0f} GB): métela en el lector')
     if len(found) > 1:
@@ -350,7 +359,8 @@ def give_back(root):
     ids = int(os.environ['SUDO_UID']), int(os.environ['SUDO_GID'])
     for here, _, names in os.walk(root):
         for path in [here] + [os.path.join(here, name) for name in names]:
-            os.chown(path, *ids)
+            if not os.path.islink(path):    # a link must not hand its target over
+                os.chown(path, *ids)
 
 
 def check_from(card, source, package):
@@ -475,6 +485,20 @@ class Run:
         if not os.path.isdir(data):
             raise Stop(f'no existe la carpeta de datos: {data}')
         self.root = Path(data, 'copias-tarjeta')
+
+    @contextlib.contextmanager
+    def alone(self):
+        """One process on the card at a time. Not the data folder itself: pandora.locked takes that one inside."""
+        self.root.mkdir(exist_ok=True)
+        handle = os.open(self.root, os.O_RDONLY)
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Stop('ya hay otra operación con la tarjeta en marcha: espera a que termine') from None
+            yield
+        finally:
+            os.close(handle)
 
     def check_build(self):
         """Everything build.py needs, read before the disk is touched."""
@@ -624,10 +648,44 @@ class Run:
     def finish(self, folder, journal, state):
         self.saves.set(folder, journal, state)
         self.ready = 'Si no se expulsó, expúlsala desde el Finder.'
+        self.eject()
+
+    def eject(self):
         try:
             self.disk.eject()
         except (OSError, subprocess.CalledProcessError):
             say('No pude expulsar la tarjeta: expúlsala desde el Finder.')
+
+    def read(self):
+        """The favourites of the card, copied to OUT. The one exception to the rules of write: there is no image check and
+        no save, because the only byte written is the type byte, and only on a card this script has written before."""
+        try:
+            out = build.check_out(os.path.expanduser('~/Documents/Pandora'), self.args.out)
+        except (OSError, ValueError) as e:
+            raise Stop(f'no puedo dejar ahí lo leído: {e}') from e
+        self.connect()
+        # a rehearsal may read a clone of the real card; the real card never counts a rehearsal
+        known = [j for _, _, j in self.saves.all if 'replaced' in j and j['card'] == self.args.card
+                 and j['serial'] == self.saves.who['serial'] and (self.args.image or not j['rehearsal'])]
+        if not known:
+            restore(self.disk)      # a cut while saving leaves only the type byte changed
+            raise Stop('esta tarjeta nunca se escribió con este script, así que no la abro para leerla: escríbela primero')
+        if any(j['state'] in ('writing', 'undoing') for j in known):
+            restore(self.disk)
+            raise Stop('hay una escritura sin terminar y la tarjeta puede estar a medias: termínala antes de leerla')
+        with opened(self.disk):
+            card = mount(self.disk, read_only=True)
+            files = {name: read(card / name) for name in (DB, 'config.bin')}
+            for name, data in files.items():
+                if data is None:
+                    raise Stop(f'a la tarjeta le falta {name}')
+        os.makedirs(out, exist_ok=True)
+        for name, data in files.items():
+            with open(Path(out, name), 'xb') as f:      # as root: a file or a link put there since the check stops it
+                f.write(data)
+        give_back(out)
+        self.eject()
+        say('LISTO: leí los favoritos de la tarjeta. Ya puedes sacarla.')
 
     def write(self):
         args = self.args
@@ -775,10 +833,12 @@ class Run:
 def main(argv):
     parser = argparse.ArgumentParser(prog='card.py')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('write', 'undo'):
+    for name in ('write', 'undo', 'read'):
         command = commands.add_parser(name)
-        command.add_argument('--card', choices=SIZES, required=True)
+        command.add_argument('--card', choices=['original'] if name == 'read' else SIZES, required=True)
         command.add_argument('--image', metavar='diskN')
+        if name == 'read':
+            command.add_argument('out', metavar='OUT')
         if name == 'write':
             command.add_argument('package', nargs='?')
             command.add_argument('--build', nargs=2, metavar=('GAME', 'THEME'))
@@ -787,7 +847,8 @@ def main(argv):
     run = None
     try:
         run = Run(args)
-        getattr(run, args.command)()
+        with run.alone():
+            getattr(run, args.command)()
         return 0
     except (Exception, KeyboardInterrupt) as e:
         why = e if isinstance(e, Stop) else 'interrumpido' if isinstance(e, KeyboardInterrupt) else repr(e)
