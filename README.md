@@ -79,7 +79,7 @@ With ffmpeg installed, a game you add also gets a screenshot from libretro as it
 | `identify.py` | Matches every game in the console database to its real title |
 | `catalog.py`, `repeats.py` | Choose the visible row of each game and its name |
 | `classics.py` | The lists behind the buttons and the popularity order |
-| `pandora.py`, `added.py` | Search, add and remove games, and change favourites and categories for the next build |
+| `pandora.py`, `added.py` | Search, add (arcade and console games, also from a downloaded `.zip`) and remove games, and change favourites and categories for the next build |
 | `shots.py` | Finds a screenshot of a game and turns it into its preview video |
 | `page.py`, `page.html` | A page on your computer to browse and search the games, add and remove your own, tap their stars and take them to the card (macOS) |
 | `theme.py`, `preview.py` | Build the menu theme and draw simulated console screens |

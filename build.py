@@ -17,7 +17,14 @@ LANGS=('en','sp','cn','ko','tw')
 GBA_CFG='videoThreadEnable=1\ngame_buffer_width = "256"\ngame_buffer_height = "240"\naudio_sample=1\n'   # as DragonBallAdventureA.cfg
 key=lambda r:f"{r['game']}|{r['suffix']}|{r['emu']}"
 # added games: suffix -> system, emulator (None: several) and the letters of a file name
-SYSTEMS={'.nes':('NES',9,'[A-Za-z0-9]+'),'.gba':('GBA',10,'[A-Za-z0-9]+'),'.zip':('Arcade',None,'[a-z0-9_]+')}
+SYSTEMS={'.nes':('NES',9,'[A-Za-z0-9]+'),'.gba':('GBA',10,'[A-Za-z0-9]+'),'.zip':('Arcade',None,'[a-z0-9_]+'),
+         **{suffix:(system,emu,'[A-Za-z0-9]+') for system,emu,suffixes in(('SNES',15,'.sfc .smc'),('GBC',12,'.gb .gbc'),
+            ('GG',13,'.gg'),('SMS',13,'.sms'),('MD',17,'.md .gen .smd'),('PS1',16,'.bin .img .pbp')) for suffix in suffixes.split()}}
+# the systems with no factory game to copy: the card folder of their emulator, and the database fields that are not the
+# model's. The model of their other fields is the first factory GBA game.
+FOLDERS={12:'romsgbc',13:'romsgg',15:'romssfc',16:'romsp',17:'romsmd'}
+FIELDS=dict(max_life=0,min_life=0,difficulty=0,wait_time=360,charge_type=0,support_state=1,support_hd=1,arcade=0)
+OWN_FIELDS={16:dict(arcade=1,wait_time=1140),17:dict(arcade=1)}
 BIOS=('neogeo','pgm')   # an arcade game with one of these names would replace the BIOS
 FIRST_ID=100000         # ids of added games: the factory ones are far below
 def balanced(s): return re.sub(r'\s*\([^)]*$','',s).strip() or s
@@ -155,7 +162,7 @@ def read_added(path):
         if not(type(a) is dict and set(a)=={'next','games','gone'} and type(a['next']) is int and a['next']>=FIRST_ID
                and type(a['games']) is list and type(a['gone']) is list): raise ValueError('no tiene la forma esperada')
         for k in a['gone']:
-            if not(type(k) is str and re.fullmatch(r'[A-Za-z0-9_]+\|\.(nes|gba|zip)',k)): raise ValueError(f'un juego sacado no es válido: {k!r}')
+            if not(type(k) is str and re.fullmatch(rf"[A-Za-z0-9_]+\|\.({'|'.join(s[1:] for s in SYSTEMS)})",k)): raise ValueError(f'un juego sacado no es válido: {k!r}')
         for g in a['games']:
             if not valid(g,a['next']): raise ValueError(f'el juego no es válido: {g!r}')
         for same in([g['id'] for g in a['games']],[(g['game'].lower(),g['suffix']) for g in a['games']]):
@@ -169,7 +176,8 @@ def added_row(g):
     """An added game as a catalog row, from added.json alone."""
     cat,extra=buttons()[g['cat']]
     return dict(id=g['id'],game=g['game'],suffix=g['suffix'],emu=g['emu'],platform=SYSTEMS[g['suffix']][0],label=g['title'],
-                button=g['cat'],cat=cat,extra=extra,fav=False,keep=True,**{'try':g['suffix']=='.zip'})     # no arcade game was tried
+                button=g['cat'],cat=cat,extra=extra,fav=False,keep=True,
+                **{'try':g['suffix']=='.zip' or SYSTEMS[g['suffix']][1] in FOLDERS})     # not tried on the console
 def with_added(catalog,added,copies):
     """The catalog and the added games. copies: the folder with their files. One that does not fit the catalog stops."""
     used={(name.lower(),r['suffix'].lower()) for r in catalog for name in(r['game'],re.sub('[^A-Za-z0-9]','',r['game']))}
@@ -177,12 +185,16 @@ def with_added(catalog,added,copies):
     for g in added['games']:
         where=f"added.json: el juego {g['id']} {g['game']!r}"; way_out=f"; para sacarlo: pandora.py remove {g['id']}"
         if (g['game'].lower(),g['suffix']) in used: raise ValueError(f'{where} usa el archivo de un juego del catálogo{way_out}')
-        models=factory(catalog,SYSTEMS[g['suffix']][0],g['emu'])
+        system,emu,_=SYSTEMS[g['suffix']]; borrows=emu in FOLDERS
+        models=factory(catalog,*(('GBA',10) if borrows else (system,g['emu'])))
         model=next((r for r in models if [r['id'],r['game']]==g['base']),None)
         if not model: raise ValueError(f'{where} tiene un modelo que no está en el catálogo{way_out}')
-        folder=collections.Counter(os.path.dirname(f) for r in models for f in r['files']).most_common(1)[0][0]
+        if borrows: folder,cfg,fields=FOLDERS[emu],[0,0,-1,0],{**FIELDS,**OWN_FIELDS.get(emu,{})}
+        else:
+            folder=collections.Counter(os.path.dirname(f) for r in models for f in r['files']).most_common(1)[0][0]
+            cfg,fields=model['cfg'],{}
         name=g['game']+g['suffix']
-        rows.append(dict(added_row(g),cfg=model['cfg'],base=g['base'],added=True,copy=[os.path.abspath(f'{copies}/{name}'),f'{folder}/{name}']))
+        rows.append(dict(added_row(g),cfg=cfg,fields=fields,base=g['base'],added=True,copy=[os.path.abspath(f'{copies}/{name}'),f'{folder}/{name}']))
     return catalog+rows
 def check_added(game,games):
     """Each added game has its copy, and neither its file nor its settings are already in the GAME folder."""
@@ -221,7 +233,7 @@ def write_db(src,dst,games,font):
     for l in LANGS: c.execute(f'delete from tbl_{l}')
     western=shown([balanced(r['label']) for r in games],font)
     for i,r in enumerate(games,1):
-        g=dict(old[r.get('base',[r['id']])[0]])      # an added game: the fields of its factory model
+        g=dict(old[r.get('base',[r['id']])[0]],**r.get('fields',{}))      # an added game: the fields of its factory model, or its own
         g.update(id=i,game=r['game'],suffix=r['suffix'],emu_type=r['emu'],game_type=r['cat'],extra_info=FAV if r['fav'] else r['extra'] if r['extra'] in(3,4) else NONE)
         c.execute(f"insert into tbl_game({','.join(cols)}) values({','.join('?'*len(cols))})",[g[k] for k in cols])
         for l in LANGS:

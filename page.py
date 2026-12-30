@@ -16,11 +16,12 @@ from added import glued
 SCRIPTS=Path(__file__).resolve().parent
 PAGE=SCRIPTS/'page.html'
 LIMIT=200    # bytes of a POST: a star takes about 30
-UPLOAD=512<<20    # bytes of a game file
-TOO_BIG='El archivo es demasiado grande: el máximo son 512 MB.'
+UPLOAD=1<<30    # bytes of a game file: a CD is up to some 735 MB
+TOO_BIG='El archivo es demasiado grande: el máximo es 1 GB.'
 # added.py words its refusals for the command line: what to do in the page
 HINTS={'--title':'En esta página: completá el campo «Título».',
-       '--emu':'En esta página, solo para un .zip: elegilo y completá el campo «Emulador».'}
+       '--emu':'En esta página, solo para un .zip de arcade: elegilo y completá el campo «Emulador». '
+               'Para un juego de consola, dejalo vacío.'}
 TEXT='text/plain; charset=utf-8'
 NOTICE='Las estrellas son las del catálogo y los cambios guardados. Para ver las de la consola: «Traer de la tarjeta».'
 BUSY='Hay una operación con la tarjeta en marcha: esperá a que termine.'
@@ -56,7 +57,7 @@ def view(folder):
            for name,(cat,extra) in build.buttons().items()]
     unsent=sum('fav' in saved.fits.get(str(r['id']),{}) and (not favs or r['fav']!=k['fav']) for r,k in zip(games,known))
     return dict(notice='' if favs else NOTICE,tabs=tabs,unsent=unsent,
-                games=[dict(id=r['id'],name=build.balanced(r['label']),fav=bool(r['fav']),added=bool(r.get('added')),
+                games=[dict(id=r['id'],name=build.balanced(r['label']),fav=bool(r['fav']),added=bool(r.get('added')),**{'try':bool(r.get('try'))},
                             noimage=bool(r.get('added')) and f"{r['game']}.avi".casefold() not in videos,
                             keys=[glued(n) for n in(r['label'],*r.get('alt',()))]) for r in games])
 def state(folder):
@@ -83,7 +84,7 @@ def add(folder,path,title,cat,emu):
         except ValueError as e:
             why=str(e).replace(str(path),path.name)      # the temp folder of the upload means nothing to the user
             raise Refused(422,'\n'.join([why,*(hint for option,hint in HINTS.items() if option in why)])) from e
-        return row,dict(id=game['id'],category=pandora.button(row),emu=game['emu'] if game['suffix']=='.zip' else None,warnings=warnings)
+        return row,dict(id=game['id'],category=pandora.button(row),emu=game['emu'] if game['suffix']=='.zip' else None,warnings=warnings,**{'try':row['try']})
 def remove(folder,i):
     with pandora.locked(folder):
         if not pandora.remove_game(folder,pandora.load(folder),i):
