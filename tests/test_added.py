@@ -11,6 +11,7 @@ import sqlite3
 import struct
 import sys
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -20,6 +21,7 @@ from test_pandora import Cli
 
 import build
 import classics
+import shots
 
 
 def factory(id, name, platform, emu, suffix, folder, label, keep=True, **more):
@@ -41,6 +43,15 @@ GBA = bytes(0xB2) + b'\x96' + bytes(20)
 EMPTY = dict(next=100000, games=[], gone=[])
 
 
+def offline(case):
+    """An add looks for a screenshot: no test reaches the network, and ffmpeg counts as installed."""
+    for name, fake in (('fetch', mock.Mock(side_effect=urllib.error.URLError('no network in tests'))),
+                       ('find_ffmpeg', lambda: '/made/up/ffmpeg')):
+        patch = mock.patch.object(shots, name, fake)
+        patch.start()
+        case.addCleanup(patch.stop)
+
+
 class Added(Cli):
     APPLY = staticmethod(classics.apply)
 
@@ -56,6 +67,7 @@ class Added(Cli):
             patch = mock.patch.object(classics, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        offline(self)
 
     def file(self, name, content):
         (self.temp / 'mine').mkdir(exist_ok=True)

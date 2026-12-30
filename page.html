@@ -117,7 +117,7 @@ function row(game){
  const name=el('span',game.name);li.append(name);
  if(game.added){   /* only an added game can be taken out */
   const out=el('button','✕');out.type='button';out.className='out';out.setAttribute('aria-label','Sacar: '+game.name);
-  out.onclick=()=>discard(game);li.className='added';name.append(' ',el('small','agregado'));li.append(out);
+  out.onclick=()=>discard(game);li.className='added';name.append(' ',el('small',game.noimage?'agregado · sin imagen':'agregado'));li.append(out);
  }
  li.append(star);rows.set(game.id,li);paint(game);return li;
 }
@@ -231,15 +231,16 @@ function card(action){
 function zip(){return /\.zip$/i.test($('file').files[0]?.name||'')}
 function wrong(why){$('add-error').textContent=why;$('add-error').hidden=false}
 function uploading(on){
- sending=on;$('add-yes').disabled=$('add-no').disabled=on;$('add-yes').textContent=on?'Agregando…':'Agregar';
+ sending=on;$('add-yes').disabled=$('add-no').disabled=on;$('add-yes').textContent=on?'Agregando y buscando imagen…':'Agregar';
 }
 function added(data){
- const {id,category,emu,warnings}=data.new;
+ const {id,category,emu,warnings,noimage}=data.new;
  rows.delete(id);update(data);$('adding').close();
  const game=games.find(g=>g.id==id),at=tabs.findIndex(([name])=>name==category);
  tab=tabs[at]?.[1].some(i=>games[i]==game)?at:0;
  $('q').value='';draw();
  done('✓ Agregado: '+game.name,[`Está en ${category}. Llega a la consola con «Pasar a consola».`,
+  noimage||'Tiene imagen.',
   emu==null?'':`Emulador ${emu}, a probar en la consola. Otro: agregá el mismo .zip con otro número.`,
   ...warnings.map(w=>'Aviso: '+w)].filter(Boolean).join('\n'));
  const li=rows.get(id);li.classList.add('fresh');
@@ -265,7 +266,7 @@ function add(){
  });
 }
 function discard({id,name}){
- ask('¿Sacar el juego?',`${name}\nSale de la lista y se borra su copia en el Mac. Si ya está en la tarjeta, el archivo queda ahí sin usarse.`,'Sacar','Cancelar',()=>{
+ ask('¿Sacar el juego?',`${name}\nSale de la lista y se borran del Mac su copia y la imagen que se buscó sola. Si ya está en la tarjeta, el archivo queda ahí sin usarse.`,'Sacar','Cancelar',()=>{
   turn=turn.then(async()=>{
    let data,why='page.py no respondió';
    try{

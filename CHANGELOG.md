@@ -13,6 +13,8 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
   game has a button to take it out.
 - **Own videos:** `movies-propias/<name on the card>.avi` in the data folder goes into the package as the video of that game.
   Not seen on the console yet.
+- **Screenshots:** an added game gets an in-game screenshot from libretro as its video, when `ffmpeg` is installed; else it is
+  shown as "sin imagen". `shots.py` does the same for any game from a script. Not seen on the console yet.
 - **Removed:** the game manager prototype (`prototipo/`), which saved nothing. The page replaces it.
 - **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
   it in the package. Arcade ones are marked to try. Not tried on the console yet.

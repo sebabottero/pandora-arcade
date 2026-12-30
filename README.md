@@ -72,6 +72,7 @@ python3 -m unittest discover -s tests   # macOS or Linux, Python 3.11 or later
 
 Then read [docs/usage.md](docs/usage.md) to run it on your files. `theme.py`, `build.py` and `preview.py` need Pillow, and
 `preview.py` also needs ffmpeg.
+With ffmpeg installed, a game you add also gets a screenshot from libretro as its preview video.
 
 | File | What it does |
 |---|---|
@@ -79,6 +80,7 @@ Then read [docs/usage.md](docs/usage.md) to run it on your files. `theme.py`, `b
 | `catalog.py`, `repeats.py` | Choose the visible row of each game and its name |
 | `classics.py` | The lists behind the buttons and the popularity order |
 | `pandora.py`, `added.py` | Search, add and remove games, and change favourites and categories for the next build |
+| `shots.py` | Finds a screenshot of a game and turns it into its preview video |
 | `page.py`, `page.html` | A page on your computer to browse and search the games, add and remove your own, tap their stars and take them to the card (macOS) |
 | `theme.py`, `preview.py` | Build the menu theme and draw simulated console screens |
 | `build.py`, `card.py` | Write the new menu files, and copy them to the microSD, keeping what you marked on the console (macOS) |
