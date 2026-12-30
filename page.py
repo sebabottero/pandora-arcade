@@ -1,5 +1,5 @@
 """Open a page on this computer to browse the console's games by category, search them and tap their stars, which are saved
-in changes.json for the next build.py. Its two card buttons run card.py with sudo (macOS): one reads the favourites of the
+in changes.json for the next build.py, and to add and remove games as pandora.py add and remove do. Its two card buttons run card.py with sudo (macOS): one reads the favourites of the
 original card, the other writes it.
 
 Usage: PANDORA_DATA=<data folder> python3 page.py [--favs FOLDER] [--game FOLDER --theme FOLDER]
@@ -7,6 +7,7 @@ Usage: PANDORA_DATA=<data folder> python3 page.py [--favs FOLDER] [--game FOLDER
 --favs FOLDER has games4000.db and config.bin read from the card: the page shows its marks, and keeps a copy in last-read/ in the
 data folder for the next runs. It listens on 127.0.0.1 only, under a secret that changes on each run. Ctrl-C stops it."""
 import argparse,hmac,json,os,re,secrets,shutil,signal,sqlite3,subprocess,sys,tempfile,threading,webbrowser
+from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import build,card,pandora
@@ -15,6 +16,11 @@ from added import glued
 SCRIPTS=Path(__file__).resolve().parent
 PAGE=SCRIPTS/'page.html'
 LIMIT=200    # bytes of a POST: a star takes about 30
+UPLOAD=512<<20    # bytes of a game file
+TOO_BIG='El archivo es demasiado grande: el máximo son 512 MB.'
+# added.py words its refusals for the command line: what to do in the page
+HINTS={'--title':'En esta página: completá el campo «Título».',
+       '--emu':'En esta página, solo para un .zip: elegilo y completá el campo «Emulador».'}
 TEXT='text/plain; charset=utf-8'
 NOTICE='Las estrellas son las del catálogo y los cambios guardados. Para ver las de la consola: «Traer de la tarjeta».'
 BUSY='Hay una operación con la tarjeta en marcha: esperá a que termine.'
@@ -49,7 +55,7 @@ def view(folder):
            for name,(cat,extra) in build.buttons().items()]
     unsent=sum('fav' in saved.fits.get(str(r['id']),{}) and (not favs or r['fav']!=k['fav']) for r,k in zip(games,known))
     return dict(notice='' if favs else NOTICE,tabs=tabs,unsent=unsent,
-                games=[dict(id=r['id'],name=build.balanced(r['label']),fav=bool(r['fav']),
+                games=[dict(id=r['id'],name=build.balanced(r['label']),fav=bool(r['fav']),added=bool(r.get('added')),
                             keys=[glued(n) for n in(r['label'],*r.get('alt',()))]) for r in games])
 def state(folder):
     with pandora.locked(folder): return view(folder)
@@ -65,6 +71,31 @@ def star(folder,i,fav):
         else: saved.changes[i]=change
         pandora.save(folder/'changes.json',saved.changes)
         return view(folder)
+class Refused(Exception):
+    """A request of the page that is not done: the status and what the page says."""
+    def __init__(self,code,why): super().__init__(why); self.code=code
+def add(folder,path,title,cat,emu):
+    """Add the file as pandora.py add does and give what the page shows then, with the new game under 'new'."""
+    with pandora.locked(folder):
+        try: game,warnings,row=pandora.add_game(folder,pandora.load(folder),path,title,cat,emu)
+        except ValueError as e:
+            why=str(e).replace(str(path),path.name)      # the temp folder of the upload means nothing to the user
+            raise Refused(422,'\n'.join([why,*(hint for option,hint in HINTS.items() if option in why)])) from e
+        new=dict(id=game['id'],category=pandora.button(row),emu=game['emu'] if game['suffix']=='.zip' else None,warnings=warnings)
+        return dict(view(folder),new=new)
+def remove(folder,i):
+    with pandora.locked(folder):
+        if not pandora.remove_game(folder,pandora.load(folder),i):
+            raise Refused(404,'Solo se pueden sacar los juegos agregados, y ese no está entre ellos: recargá la página.')
+        return view(folder)
+def upload(headers):
+    """(file name, title, category, emulator) of an added file, from URL-encoded headers. No header or an empty one: None."""
+    name,title,cat,emu=(unquote(headers.get(f'X-{n}',''),errors='strict') or None for n in('Name','Title','Category','Emu'))
+    # a name alone: it is created in a temp folder
+    if not name or name in('.','..') or '/' in name or '\0' in name or len(name.encode())>255:
+        raise ValueError('el nombre del archivo no sirve')
+    if emu is not None and not re.fullmatch('[0-9]{1,6}',emu): raise ValueError('el emulador es un número')
+    return name,title,cat,None if emu is None else int(emu)
 def run_card(argv,env):
     """sudo, then card.py. In its own session: a Ctrl-C or a closed terminal must reach neither while the card is open."""
     done=subprocess.run(argv,env=env,stdin=subprocess.DEVNULL,capture_output=True,start_new_session=True)
@@ -168,13 +199,14 @@ class Handler(BaseHTTPRequestHandler):
         if asked!='data': return self.reply(404)
         self.answer(lambda:state(self.server.folder))
     def do_POST(self):
+        if self.path.endswith('/add'): return self.do_add()
         sizes=self.headers.get_all('Content-Length',[])
         size=int(sizes[0]) if len(sizes)==1 and re.fullmatch('[0-9]{1,9}',sizes[0]) else 0
         sent=self.rfile.read(min(size,LIMIT+1))    # before any refusal: closing with it unread resets the connection
         asked=self.asked(origin_needed=True)
         if asked is None: return
         if self.headers.get_all('Content-Type')!=['application/json']: return self.reply(403)
-        if asked not in('star','card'): return self.reply(404)
+        if asked not in('star','card','remove'): return self.reply(404)
         if size>LIMIT: return self.reply(413)
         try: body=json.loads(sent)
         except ValueError: body=None
@@ -184,11 +216,48 @@ class Handler(BaseHTTPRequestHandler):
             code,said=self.server.jobs.start(body['action'])
             if code!=202: return self.reply(code,said.encode(),TEXT)
             return self.reply(202,json.dumps(said).encode(),'application/json')
+        if asked=='remove':
+            if not(set(body)=={'id'} and type(body['id']) is int): return self.reply(400)
+            return self.answer(lambda:self.idle(remove,self.server.folder,body['id']))
         if not(set(body)=={'id','fav'} and type(body['id']) is int and type(body['fav']) is bool): return self.reply(400)
         if self.server.jobs.state['busy']: return self.reply(409,BUSY.encode(),TEXT)
         self.answer(lambda:star(self.server.folder,body['id'],body['fav']))
+    def idle(self,make,*args):
+        """Add or remove a game, never while card.py works: the lock keeps a card button from starting meanwhile."""
+        with self.server.jobs.lock:
+            if self.server.jobs.state['busy']: raise Refused(409,BUSY)
+            return make(*args)
+    def do_add(self):
+        """The body is the file. A request that is not of the page is refused unread. One of the page is read whole before it
+        is answered, or the answer is lost with the connection."""
+        if self.asked(origin_needed=True) is None: return
+        if self.headers.get_all('Content-Type')!=['application/octet-stream']: return self.reply(403)
+        sizes=self.headers.get_all('Content-Length',[])
+        if not(len(sizes)==1 and re.fullmatch('[0-9]{1,18}',sizes[0])): return self.reply(400)
+        left=int(sizes[0]); refused=None
+        try: name,title,cat,emu=upload(self.headers)
+        except ValueError as e: refused=Refused(400,f'No pude leer el pedido: {e}.')
+        if not refused and left>UPLOAD: refused=Refused(413,TOO_BIG)
+        if not refused and self.server.jobs.state['busy']: refused=Refused(409,BUSY)
+        with tempfile.TemporaryDirectory() as temp:
+            out=None
+            try:
+                if not refused: out=open(Path(temp,name),'wb')
+            except OSError as e: refused=Refused(500,str(e))
+            while left and(chunk:=self.rfile.read(min(left,1<<20))):
+                left-=len(chunk)
+                try:
+                    if not refused: out.write(chunk)
+                except OSError as e: refused=Refused(500,str(e))
+            try:
+                if out: out.close()
+            except OSError as e: refused=refused or Refused(500,str(e))
+            if left: refused=refused or Refused(400,'El archivo llegó incompleto.')
+            if refused: return self.reply(refused.code,str(refused).encode(),TEXT)
+            self.answer(lambda:self.idle(add,self.server.folder,Path(temp,name),title,cat,emu))
     def answer(self,make):
         try: shown=make()
+        except Refused as e: return self.reply(e.code,str(e).encode(),TEXT)
         except(ValueError,OSError,sqlite3.Error) as e: return self.reply(500,str(e).encode(),TEXT)
         if shown is None: return self.reply(404,'Ese juego no está en la lista: recargá la página.'.encode(),TEXT)
         self.reply(200,json.dumps(shown).encode(),'application/json')

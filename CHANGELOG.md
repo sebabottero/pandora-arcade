@@ -9,6 +9,10 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
 - **Card buttons:** the page reads the favourites of the original card ("Traer de la tarjeta") and writes it ("Pasar a
   consola"), asking for the Mac's password in a macOS dialog. `card.py read` is new, and only one `card.py` works on the card
   at a time. Not tried on the real card yet.
+- **Games from the page:** "+ Agregar juego" adds a `.nes`, `.gba` or arcade `.zip` file as `pandora.py add` does, and an added
+  game has a button to take it out.
+- **Own videos:** `movies-propias/<name on the card>.avi` in the data folder goes into the package as the video of that game.
+  Not seen on the console yet.
 - **Removed:** the game manager prototype (`prototipo/`), which saved nothing. The page replaces it.
 - **Added games:** `pandora.py add` takes a `.nes`, `.gba` or arcade `.zip` file and `remove` takes it out; the next build puts
   it in the package. Arcade ones are marked to try. Not tried on the console yet.

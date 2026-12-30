@@ -515,7 +515,8 @@ class Run:
             with pandora.locked(data):
                 self.inputs = dict(catalog=json.loads((data / 'catalog.json').read_text(encoding='utf8')),
                                    changes=build.read_changes(data / 'changes.json'),
-                                   added=build.read_added(data / 'added.json'), copies=str(data / 'added'))
+                                   added=build.read_added(data / 'added.json'), copies=str(data / 'added'),
+                                   movies=str(data / 'movies-propias'))
         except ImportError as e:
             raise Stop('a este Python le falta Pillow: ejecuta card.py con el que lo tiene') from e
         except (OSError, ValueError) as e:
@@ -527,7 +528,8 @@ class Run:
         say('Construyendo el paquete...')
         with tempfile.TemporaryDirectory() as out:
             try:
-                build.build(game, out, theme=theme, favs=favs, **self.inputs)
+                for line in build.build(game, out, theme=theme, favs=favs, **self.inputs)['skipped']:
+                    say(f'Aviso: {line}')
             except (OSError, ValueError, sqlite3.Error) as e:
                 raise Stop(f'no puedo construir el paquete: {e}') from e
             return load_package(out)
@@ -542,7 +544,7 @@ class Run:
             restore(self.disk)
             raise Stop(f'falta o está dañado el paquete guardado en {folder} y la tarjeta puede estar a medias: '
                        'usa "undo" para volver atrás. Solo si empezaste esta copia sin --build, termínala con ese paquete.')
-        say('Termino con el paquete guardado. Lo que hayas marcado después queda para la próxima escritura.')
+        say('Termino con el paquete guardado. Lo que hayas marcado o agregado después queda para la próxima escritura.')
         return package
 
     def prepare_written(self, card):

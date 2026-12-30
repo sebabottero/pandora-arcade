@@ -5,7 +5,8 @@ this script. THEME_DIR has one dx.<language>.1280x720 folder per language, as th
 the games4000.db, config.bin and rcp_roms read from the card: its marks replace the catalog's, and its per-game settings
 and recent games are kept (not the settings of an added game whose emulator changed).
 The changes saved by pandora.py (changes.json, next to catalog.json) win over both. The games added with it (added.json and
-the files in added/) join the catalog."""
+the files in added/) join the catalog. movies-propias/<name of the game on the card>.avi, next to catalog.json, is the video
+of that game."""
 import collections,json,re,struct,sqlite3,shutil,os,sys
 from pathlib import Path
 import classics
@@ -250,10 +251,25 @@ def check_ids(game,games):
     for r in games:
         i,name=r.get('base',(r['id'],r['game']))
         if names.get(i)!=name: raise ValueError(f"la base de {game} no es la del catálogo: no está, o es otro, el juego {i} {name!r}")
-def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None):
+def own_videos(folder,games):
+    """The videos of the owner: (name on the card -> file) for the listed games, and what to say of each .avi left out."""
+    if not(folder and os.path.isdir(folder)): return {},[]
+    names={f"{r['game']}.avi".casefold():f"{r['game']}.avi" for r in games}      # the card ignores the letter case
+    found,skipped={},[]
+    for name in sorted(os.listdir(folder)):
+        path=os.path.join(folder,name)
+        if name.startswith('._') or not name.casefold().endswith('.avi') or not os.path.isfile(path): continue
+        with open(path,'rb') as f: head=f.read(12)
+        why=('no coincide con ningún juego' if name.casefold() not in names
+             else 'no es un video .avi' if head[:4]!=b'RIFF' or head[8:]!=b'AVI ' else '')
+        if why: skipped.append(f'{name} {why}: no va en la tarjeta.')
+        else: found[names[name.casefold()]]=path
+    return found,skipped
+def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None,movies=None):
     """game: folder with the DB to start from. out: a new or empty folder. theme: what goes over each dx.<language>.1280x720.
     favs: folder with the DB and config.bin read from the card. changes: from read_changes().
-    added: from read_added(). copies: the folder with the files of the added games."""
+    added: from read_added(). copies: the folder with the files of the added games.
+    movies: the folder with the videos of the owner; skipped in the result says which ones were left out."""
     out=check_out(game,out)
     folders=[f'dx.{l}.1280x720' for l in LANGS]
     for folder in folders:
@@ -269,6 +285,7 @@ def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None):
     games=plain_names(games,catalog)
     if favs is not None: games=with_favs(games,favs,added['gone'] if added else ())
     games=with_changes(with_buttons(games),changes or {})   # last: classics.apply sets every category and with_favs every mark
+    videos,skipped=own_videos(movies,games)
     os.makedirs(out,exist_ok=True)
     font=load_font(game)
     tmp=out+'/games4000.db.new'; write_db(game+'/games4000.db',tmp,games,font)
@@ -280,10 +297,15 @@ def build(game,out,catalog,theme,favs=None,changes=None,added=None,copies=None):
             s,d=r['copy']; s=s if os.path.isabs(s) else game+'/'+s
             if not os.path.exists(out+'/'+d): os.makedirs(os.path.dirname(out+'/'+d),exist_ok=True); shutil.copyfile(s,out+'/'+d); copied.append(d)
             if d.endswith('.gba'): Path(out,d).with_suffix('.cfg').write_text(GBA_CFG)
+    if videos: os.makedirs(out+'/movies',exist_ok=True)
+    for name,source in videos.items(): shutil.copyfile(source,f'{out}/movies/{name}')
     for folder in folders: shutil.copytree(f'{theme}/{folder}',f'{out}/{folder}',dirs_exist_ok=True,copy_function=shutil.copyfile)
     for n,b in(('config.bin',cfg),('rcp_roms',''.join(f'{i}\n' for _,i in rec).encode())):
         open(out+'/'+n+'.new','wb').write(b); os.replace(out+'/'+n+'.new',out+'/'+n)
     os.replace(tmp,out+'/games4000.db')
-    return dict(games=len(games),favs=sum(r['fav'] for r in games),copied=copied)
-if __name__=='__main__': print(build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5],
-                                    changes=read_changes(H+'/changes.json'),added=read_added(H+'/added.json'),copies=H+'/added'))
+    return dict(games=len(games),favs=sum(r['fav'] for r in games),copied=copied,skipped=skipped)
+if __name__=='__main__':
+    result=build(sys.argv[1],sys.argv[2],json.load(open(H+'/catalog.json')),*sys.argv[3:5],changes=read_changes(H+'/changes.json'),
+                 added=read_added(H+'/added.json'),copies=H+'/added',movies=H+'/movies-propias')
+    for line in result['skipped']: print(f'Aviso: {line}',file=sys.stderr)
+    print(result)

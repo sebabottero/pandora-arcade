@@ -64,28 +64,39 @@ def load(folder):
     names={str(r['id']):r['game'] for r in rows}
     fits={i:c for i,c in changes.items() if names.get(i)==c['game']}
     return types.SimpleNamespace(catalog=catalog,data=data,changes=changes,rows=rows,names=names,fits=fits)
+def add_game(folder,files,path,title=None,cat=None,emu=None):
+    """added.add, and drop the category saved with cat: the one asked for here is newer. files: from load(folder).
+    Returns (the record, warnings, its row as the next build.py has it)."""
+    game,warnings,recat=added.add(folder,files.catalog,files.data,path,title,cat,emu)
+    i=str(game['id']); changes=files.changes
+    if recat is not None and 'cat' in changes.get(i,{}):
+        del changes[i]['cat']
+        if set(changes[i])=={'game'}: del changes[i]
+        save(folder/'changes.json',changes)
+    row,=build.with_changes([build.added_row(game)],{i:changes[i]} if i in changes else {})
+    return game,warnings,row
+def remove_game(folder,files,i):
+    """Take out the added game with this id. None, changing nothing: it is not an added game."""
+    record=next((g for g in files.data['games'] if g['id']==i),None)
+    if record: added.remove(folder,files.data,files.changes,record)
+    return record
 def run(args,folder):
     """The exit code: 1 when nothing was found or changed."""
     path=folder/'changes.json'
     files=load(folder)
     catalog,data,changes,rows,names,fits=files.catalog,files.data,files.changes,files.rows,files.names,files.fits
     if args.command=='add':
-        game,warnings,recat=added.add(folder,catalog,data,args.file,args.title,args.cat,args.emu)
-        i=str(game['id'])
-        if recat is not None and 'cat' in changes.get(i,{}):      # this category is newer than the one saved with cat
-            del changes[i]['cat']
-            if set(changes[i])=={'game'}: del changes[i]
-            save(path,changes)
+        game,warnings,row=add_game(folder,files,args.file,args.title,args.cat,args.emu)
         warn(catalog+[build.added_row(g) for g in data['games']],changes)
         for warning in warnings: print(f'Aviso: {warning}',file=sys.stderr)
-        print('Agregado para el próximo build.py:'); show(build.with_changes([build.added_row(game)],{i:changes[i]} if i in changes else {}))
+        print('Agregado para el próximo build.py:'); show([row])
         if game['suffix']=='.zip': print(f"Emulador {game['emu']}, a probar en la consola. Otro: el mismo add con --emu N")
         return 0
     if args.command=='remove':
         mine=build.with_changes(rows[len(catalog):],{i:c for i,c in changes.items() if names.get(i)==c['game']})
         r=one(args.game,mine,'agregado')
         if r:
-            added.remove(folder,data,changes,next(g for g in data['games'] if g['id']==r['id']))
+            remove_game(folder,files,r['id'])
             print('Sacado:'); show([r])
             rows=[x for x in rows if x['id']!=r['id']]
         warn(rows,changes)

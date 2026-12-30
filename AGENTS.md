@@ -11,7 +11,7 @@ Catalog, menu theme and game manager for a Pandora Games 21S (AUSTAR-L01) arcade
 - `theme.py`, `preview.py`: build the menu theme and draw simulated console screens.
 - `pandora.py`: searches the games, saves favourites and categories in `changes.json`, which `build.py` applies last, and adds or removes games.
 - `added.py`: what `add` and `remove` do; the games are in `added.json` and `added/`, which `build.py` puts in the package.
-- `page.py`, `page.html`: a page served to this computer only, to browse and search the games. A tap on a star is saved in `changes.json`; `--favs` keeps a copy of the card read in `last-read/`. Its two card buttons run `card.py` with sudo; `askpass.py` is the password dialog.
+- `page.py`, `page.html`: a page served to this computer only, to browse, search, add and remove games. A tap on a star is saved in `changes.json`; `--favs` keeps a copy of the card read in `last-read/`. Its two card buttons run `card.py` with sudo; `askpass.py` is the password dialog.
 - `card.py`: copies a `build.py` output to the microSD, or builds it from what is on the original card (`--build`), undoes
   it, and reads its favourites (`read`). macOS, with sudo: run by the owner, or by a button of `page.py` with the owner's password.
 - `README.md` is for visitors; how to run each script is in `docs/usage.md`.
