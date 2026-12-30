@@ -4,19 +4,18 @@ Usage: pandora.py find NAME [--favs FOLDER] | fav GAME | unfav GAME | cat GAME C
        add FILE [--title T] [--cat C] [--emu N] | remove GAME
 GAME is a catalog id, which is exact, or a part of the name of one game: with more matches nothing changes. The changes go to
 changes.json in PANDORA_DATA, apart from catalog.json, which catalog.py writes again. add takes a .nes, .gba or arcade .zip
-file and records it in added.json. It never writes to a card."""
-import argparse,contextlib,fcntl,json,os,re,sqlite3,sys,types
+file and records it in added.json, then looks for its screenshot (shots.py). It never writes to a card."""
+import argparse,json,os,re,sqlite3,sys,types
 from pathlib import Path
-import added,build,classics
+import added,build,classics,shots
 from added import glued,save
+from shots import locked
 
 NOTE='Nota: mientras sea favorito, la consola no lo muestra en Deportes (sí en Favoritos y en Otros).'
 def data_folder():
     folder=os.environ.get('PANDORA_DATA')
     if not folder: raise ValueError('falta PANDORA_DATA: la carpeta de datos, con catalog.json')
-    folder=Path(folder).resolve(); original=os.path.expanduser('~/Documents/Pandora')
-    if os.path.exists(original) and any(p.exists() and p.samefile(original) for p in(folder,*folder.parents)):
-        raise ValueError(f'la carpeta de datos está dentro de una carpeta protegida: {original}')
+    folder=Path(folder).resolve(); shots.guard(folder)
     return folder
 def visible(catalog,changes,favs=None,gone=()):
     """The games as build.py would write them, in the order of the menu. catalog already has the added games."""
@@ -47,12 +46,6 @@ def saved(folder):
     """What the commands write, to tell whether a failed one left anything behind."""
     files=[folder/'changes.json',folder/'added.json',*sorted((folder/'added').glob('*'))]
     return {p.name:p.read_bytes() for p in files if p.is_file() and p.suffix!='.new'}   # a temp file is nothing saved
-@contextlib.contextmanager
-def locked(folder):
-    """One command at a time, from reading the saved files to saving them."""
-    handle=os.open(folder,os.O_RDONLY)
-    try: fcntl.flock(handle,fcntl.LOCK_EX); yield
-    finally: os.close(handle)
 def warn(catalog,changes):
     for problem in build.stale(catalog,changes): print(f'Aviso: {problem}',file=sys.stderr)
 def load(folder):
@@ -78,7 +71,9 @@ def add_game(folder,files,path,title=None,cat=None,emu=None):
 def remove_game(folder,files,i):
     """Take out the added game with this id. None, changing nothing: it is not an added game."""
     record=next((g for g in files.data['games'] if g['id']==i),None)
-    if record: added.remove(folder,files.data,files.changes,record)
+    if record:
+        added.remove(folder,files.data,files.changes,record)
+        shots.discard(folder,record['game'])
     return record
 def run(args,folder):
     """The exit code: 1 when nothing was found or changed."""
@@ -90,6 +85,7 @@ def run(args,folder):
         warn(catalog+[build.added_row(g) for g in data['games']],changes)
         for warning in warnings: print(f'Aviso: {warning}',file=sys.stderr)
         print('Agregado para el próximo build.py:'); show([row])
+        args.row=row        # main looks for its image with the lock let go
         if game['suffix']=='.zip': print(f"Emulador {game['emu']}, a probar en la consola. Otro: el mismo add con --emu N")
         return 0
     if args.command=='remove':
@@ -140,9 +136,15 @@ def main(argv=None):
         folder=data_folder()
         with locked(folder):
             before=saved(folder)
-            try: return run(args,folder)
+            try: code=run(args,folder)
             except BaseException:
                 if saved(folder)!=before: nothing='Error, el cambio quedó a medias (revisalo con find y repetí el comando)'
                 raise
+        if row:=getattr(args,'row',None):
+            print('Busco su imagen…',flush=True)
+            why=shots.auto(folder,row)
+            if why: print(f'Aviso: {why}',file=sys.stderr)
+            else: print('Tiene imagen.')
+        return code
     except(ValueError,OSError,sqlite3.Error) as e: print(f'{nothing}: {e}',file=sys.stderr); return 1
 if __name__=='__main__': sys.exit(main())

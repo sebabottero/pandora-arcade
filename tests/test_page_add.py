@@ -1,4 +1,5 @@
 """page.py: adding a game by sending its file, and removing an added one. The rules are those of pandora.py add and remove."""
+import fcntl
 import json
 import os
 import shutil
@@ -13,10 +14,12 @@ from urllib.parse import quote
 
 from test_added import FACTORY, GBA, NES, Added
 from test_build import snapshot
+from test_shots import NES_LIST, Libretro, ffmpeg
 from test_page import Server
 
 import build
 import page
+import shots
 
 ADDED = 100000
 
@@ -128,6 +131,73 @@ class Add(Files):
         self.assertIn(name, self.built())
         self.assertEqual((self.out / 'romsmgba' / f'{name}.gba').read_bytes(), GBA)
         self.assertEqual((self.out / 'romsmgba' / f'{name}.cfg').read_text(), build.GBA_CFG)
+
+
+class Image(Files):
+    """Criterion 9 in the page: the screenshot is searched after the add, with no lock held."""
+
+    def images(self, state):
+        return {g['id']: g['noimage'] for g in state['games'] if g['noimage'] or g['added']}
+
+    def test_criterion_9_the_page_says_that_the_image_was_found(self):
+        held = []
+        net = Libretro(**{NES_LIST: ['mine (USA).png']})
+
+        def fetch(*args):
+            handle = os.open(self.data, os.O_RDONLY)
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)      # raises when somebody holds it
+            finally:
+                os.close(handle)
+            held.append(self.web.jobs.lock.locked())
+            return net(*args)
+
+        with mock.patch.object(shots, 'fetch', fetch), mock.patch.object(shots, 'run_ffmpeg', ffmpeg):
+            state = self.add(self.file('mine.nes', NES))
+        self.assertEqual((held, state['new']['noimage'], self.images(state)), ([False, False], None, {ADDED: False}))
+        self.assertTrue((self.data / 'movies-propias' / 'mine.avi').is_file())
+        status, body = self.remove(ADDED)
+        self.assertEqual((status, list((self.data / 'movies-propias').iterdir())), (200, []), body)
+
+    def test_criterion_9_without_internet_the_game_is_added_and_shown_as_without_image(self):
+        state = self.add(self.file('mine.nes', NES))
+        self.assertIn('Sin imagen: no pude conectar', state['new']['noimage'])
+        self.assertIn(ADDED, self.tab(state, 'Otros'))
+        self.assertEqual(self.images(state), {ADDED: True})
+
+
+class ImageShown(Files):
+    """Criterion 9: "sin imagen" in what the page shows, also after a reload."""
+
+    def shown(self):
+        status, _, body = self.get(self.web, 'data')
+        self.assertEqual(status, 200, body)
+        return {g['id']: g['noimage'] for g in json.loads(body)['games'] if g['added']}
+
+    def net(self, *names, **patches):
+        for name, fake in (('fetch', Libretro(**{NES_LIST: list(names)})), ('run_ffmpeg', ffmpeg), *patches.items()):
+            patch = mock.patch.object(shots, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_criterion_9_with_no_result_the_page_adds_the_game_and_shows_it_without_image(self):
+        self.net('Another (USA).png')
+        state = self.add(self.file('mine.nes', NES))
+        self.assertIn('no encontré', state['new']['noimage'])
+        self.assertEqual(self.shown(), {ADDED: True})
+
+    def test_criterion_9_without_ffmpeg_the_page_adds_the_game_and_shows_it_without_image(self):
+        self.net('mine (USA).png', find_ffmpeg=lambda: None)
+        state = self.add(self.file('mine.nes', NES))
+        self.assertIn('falta ffmpeg', state['new']['noimage'])
+        self.assertEqual(self.shown(), {ADDED: True})
+
+    def test_criterion_9_a_game_that_shares_a_video_is_not_shown_as_without_image(self):
+        self.net('mine (USA).png')
+        self.add(self.file('mine.nes', NES))
+        state = self.add(self.file('Mine.gba', GBA), title='Another')
+        self.assertIn('comparten el video', state['new']['noimage'])
+        self.assertEqual(self.shown(), {ADDED: False, ADDED + 1: False})
 
 
 class Remove(Files):

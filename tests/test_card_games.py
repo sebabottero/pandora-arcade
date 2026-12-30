@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_added import FACTORY, GBA, NES
+from test_added import FACTORY, GBA, NES, offline
 from test_build import card as game_folder
 from test_card import INFO, FakeDisk, config, tree
 from test_card_update import GALAGA, TETRIS, Update
@@ -18,6 +18,8 @@ from test_card_update import GALAGA, TETRIS, Update
 import build
 import card
 import pandora
+import shots
+from test_shots import MAME, NES_LIST, Libretro, ffmpeg
 
 
 class Games(Update):
@@ -29,6 +31,7 @@ class Games(Update):
         self.factory.update({'games4000.db': (self.game / 'games4000.db').read_bytes(),
                              'config.bin': config(*[0] * len(FACTORY))})
         self.set_catalog(FACTORY)
+        offline(self)
 
     def cli(self, *args):
         out = io.StringIO()
@@ -305,6 +308,64 @@ class OwnVideos(Games):
         self.again()
         self.assertEqual((disk['part'] / self.MINE).read_bytes(), b'the factory video')
         self.assertIn('Aviso: contra.avi no es un video .avi: no va en la tarjeta.', self.out)
+
+
+class Screenshots(Games):
+    """Criterion 12: a video made by shots.apply, on the card as any other own video."""
+
+    def test_criterion_12_write_puts_the_changed_image_saves_the_old_video_and_undo_restores_it(self):
+        net = Libretro(**{MAME: ['Contra (US).png', 'Contra (Japan).png']})
+        for name, fake in (('fetch', net), ('run_ffmpeg', ffmpeg)):
+            patch = mock.patch.object(shots, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.factory[OwnVideos.MINE] = b'the factory video'
+        disk = self.written()
+        contra = dict(FACTORY[3])
+        first, second = shots.candidates(self.data, contra)
+        for choice in (first, second):
+            before = tree(disk['part'])
+            shots.apply(self.data, contra, choice)
+            made = (self.data / 'movies-propias' / 'contra.avi').read_bytes()
+            self.again()
+            self.assertEqual((disk['part'] / OwnVideos.MINE).read_bytes(), made)
+            self.assert_ready(disk)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assert_ready(disk)
+
+
+class ScreenshotsOnAdd(Games):
+    """Criteria 9 and 12: the video that pandora.py add finds, on the card."""
+
+    def setUp(self):
+        super().setUp()
+        for name, fake in (('fetch', Libretro(**{NES_LIST: ['Brew (USA).png']})), ('run_ffmpeg', ffmpeg)):
+            patch = mock.patch.object(shots, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_criterion_9_the_found_video_is_in_the_next_write_and_removing_the_game_leaves_the_card_copy(self):
+        disk = self.written()
+        self.cli('add', self.file('Brew.nes', NES))
+        made = (self.data / 'movies-propias' / 'Brew.avi').read_bytes()
+        self.again()
+        self.assertEqual((disk['part'] / 'movies' / 'Brew.avi').read_bytes(), made)
+        self.cli('remove', '100000')
+        self.assertFalse((self.data / 'movies-propias' / 'Brew.avi').exists())
+        self.again()
+        self.again()
+        self.assertEqual((disk['part'] / 'movies' / 'Brew.avi').read_bytes(), made)
+        self.assert_ready(disk)
+
+    def test_criterion_12_the_changed_image_is_written_with_the_same_checks_and_backup(self):
+        self.factory['movies/Brew.avi'] = b'a video the card had'
+        disk = self.written()
+        self.cli('add', self.file('Brew.nes', NES))
+        self.again()
+        self.assertEqual((self.saves()[-1] / 'files' / 'movies' / 'Brew.avi').read_bytes(), b'a video the card had')
+        (disk['part'] / 'movies' / 'Brew.avi').write_bytes(b'changed on the console')
+        self.refused_update(disk, 'movies/Brew.avi')
 
 
 class InARow(Update):

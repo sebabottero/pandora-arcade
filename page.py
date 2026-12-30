@@ -10,7 +10,7 @@ import argparse,hmac,json,os,re,secrets,shutil,signal,sqlite3,subprocess,sys,tem
 from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-import build,card,pandora
+import build,card,pandora,shots
 from added import glued
 
 SCRIPTS=Path(__file__).resolve().parent
@@ -49,6 +49,7 @@ def view(folder):
     """What the page shows: each game once, each tab as positions in that list, in the order of the console, and how many
     saved stars the console does not have: those that differ from the kept read, or all when there is none."""
     favs=last_read(folder); known,saved=load(folder,favs); games=build.with_changes(known,saved.fits)
+    videos={name.casefold() for name in build.own_videos(folder/'movies-propias',games)[0]}
     info=lambda r:build.FAV if r['fav'] else r['extra']      # as write_db: a favourite loses the mark of Deportes
     tabs=[('Todos',list(range(len(games)))),('Favoritos',[i for i,r in enumerate(games) if r['fav']])]
     tabs+=[(name,[i for i,r in enumerate(games) if r['cat']==cat and (not extra or info(r)==extra)])
@@ -56,6 +57,7 @@ def view(folder):
     unsent=sum('fav' in saved.fits.get(str(r['id']),{}) and (not favs or r['fav']!=k['fav']) for r,k in zip(games,known))
     return dict(notice='' if favs else NOTICE,tabs=tabs,unsent=unsent,
                 games=[dict(id=r['id'],name=build.balanced(r['label']),fav=bool(r['fav']),added=bool(r.get('added')),
+                            noimage=bool(r.get('added')) and f"{r['game']}.avi".casefold() not in videos,
                             keys=[glued(n) for n in(r['label'],*r.get('alt',()))]) for r in games])
 def state(folder):
     with pandora.locked(folder): return view(folder)
@@ -75,14 +77,13 @@ class Refused(Exception):
     """A request of the page that is not done: the status and what the page says."""
     def __init__(self,code,why): super().__init__(why); self.code=code
 def add(folder,path,title,cat,emu):
-    """Add the file as pandora.py add does and give what the page shows then, with the new game under 'new'."""
+    """Add the file as pandora.py add does: (the row of the new game, what the page says of it)."""
     with pandora.locked(folder):
         try: game,warnings,row=pandora.add_game(folder,pandora.load(folder),path,title,cat,emu)
         except ValueError as e:
             why=str(e).replace(str(path),path.name)      # the temp folder of the upload means nothing to the user
             raise Refused(422,'\n'.join([why,*(hint for option,hint in HINTS.items() if option in why)])) from e
-        new=dict(id=game['id'],category=pandora.button(row),emu=game['emu'] if game['suffix']=='.zip' else None,warnings=warnings)
-        return dict(view(folder),new=new)
+        return row,dict(id=game['id'],category=pandora.button(row),emu=game['emu'] if game['suffix']=='.zip' else None,warnings=warnings)
 def remove(folder,i):
     with pandora.locked(folder):
         if not pandora.remove_game(folder,pandora.load(folder),i):
@@ -254,7 +255,12 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as e: refused=refused or Refused(500,str(e))
             if left: refused=refused or Refused(400,'El archivo llegó incompleto.')
             if refused: return self.reply(refused.code,str(refused).encode(),TEXT)
-            self.answer(lambda:self.idle(add,self.server.folder,Path(temp,name),title,cat,emu))
+            self.answer(lambda:self.add_with_image(Path(temp,name),title,cat,emu))
+    def add_with_image(self,*args):
+        """The image is searched with no lock held, as it may take long: the game is already added."""
+        row,new=self.idle(add,self.server.folder,*args)
+        new['noimage']=shots.auto(self.server.folder,row)
+        return dict(state(self.server.folder),new=new)
     def answer(self,make):
         try: shown=make()
         except Refused as e: return self.reply(e.code,str(e).encode(),TEXT)

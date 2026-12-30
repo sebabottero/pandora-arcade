@@ -47,7 +47,7 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `key.bin`, the image key | `theme.py`, `preview.py` |
 | `changes.json`, written by `pandora.py` and by the stars of `page.py` | `build.py`, `pandora.py`, `page.py` |
 | `added.json` and `added/` (copies of the added files), written by `pandora.py` and `page.py` | `build.py`, `pandora.py`, `page.py` |
-| `movies-propias/`, your own videos, put there by hand | `build.py`, `card.py` |
+| `movies-propias/`, your own videos, put there by hand, and the screenshots of added games (`shots.py`) | `build.py`, `card.py`, `shots.py`, `page.py` |
 | `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` and its two card buttons | `page.py` |
 | `copias-tarjeta/`, what each write replaced, written by `card.py` | `card.py`, `page.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
@@ -110,13 +110,44 @@ python3 pandora.py remove 100000                     # an added game, by id or n
   factory set with the most similar name, else the most used one.
 - **`build.py` stops** before writing if `added.json` is damaged, a copy is missing, the file or its `.cfg` is already in
   `<GAME folder>`, or the game no longer fits the catalog. The message names the game and, when it helps, the `remove` command.
+- **It looks for a screenshot** of the new game, which contacts `thumbnails.libretro.com` (see "Screenshots" below).
 - **`remove` does not delete from a card:** a file already copied there stays, unused, also after the next write.
 
 See `decisions/010-added-games.md`.
 
+### Screenshots
+
+An added game has no video. Right after `add` (or "+ Agregar juego"), `shots.py` looks for an in-game screenshot and turns it
+into `movies-propias/<name on the card>.avi` (mpeg4, 304x224, one still frame). The next `build.py` puts it in the package.
+
+- **Needs `ffmpeg`** on the `PATH` (optional) and internet. Without either, or with no screenshot for the game, the game is
+  added all the same: the command says why, and the page marks it "sin imagen".
+- **What is sent:** the list of screenshots of the system (NES, GBA, or MAME and FBNeo for arcade) is downloaded and matched
+  on this computer; then only the chosen file name is asked for. The names you typed are not sent. A file that
+  `thumbnails.libretro.com` answers 404 for is asked to libretro's repository of that system on `raw.githubusercontent.com`.
+- **How it matches:** NES and GBA by the title and the other names of the game; arcade by the description of its set in the
+  lists of `meta/` (else by the title). The exact arcade description wins, then USA, World and Europe; hacks, protos, betas,
+  demos, pirates, homebrew (`(HB)`) and files with a `[h]`, `[p]`, `[t]`, `[tr]` or `[b]` code go last.
+- **A video that is already there is kept**, also when the same `.zip` is added again with `--emu`.
+- **Shared names:** when two games have the same name on the card (`x.nes` and `x.gba`), they share one video, so none is made.
+  A row that the catalog hides is not on the card and does not count.
+- **`remove` deletes a video only if the search made it** (its comment says `pandora-shot`) and no other game uses the name.
+  Your own videos stay.
+
+From another script, without the page. `game` is a row as `pandora.visible` gives it:
+
+```python
+import shots
+choices = shots.candidates(data_folder, game)   # [{'system': ..., 'name': ...}], best first
+shots.apply(data_folder, game, choices[0])      # replaces its video; ValueError says why not
+```
+
+See `decisions/016-screenshots.md`.
+
 ### Your own videos
 
-Put a file in `movies-propias/`, in the data folder, with the name the game has **on the card** and `.avi`:
+Besides the screenshots above, you can put a file in `movies-propias/`, in the data folder, with the name the game has
+**on the card** and `.avi`:
 `movies-propias/SuperMarioAdvance2SuperMarioWorld.avi`. An added `.nes` or `.gba` game has only letters and numbers in that
 name; an added arcade `.zip` keeps `_` too (`my_game.zip` needs `my_game.avi`). `build.py` and "Pasar a consola" copy it to
 `movies/` in the package, where it is the video of that game.
