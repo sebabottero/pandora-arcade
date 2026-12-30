@@ -3,8 +3,8 @@
 Usage: pandora.py find NAME [--favs FOLDER] | fav GAME | unfav GAME | cat GAME CATEGORY |
        add FILE [--title T] [--cat C] [--emu N] | remove GAME
 GAME is a catalog id, which is exact, or a part of the name of one game: with more matches nothing changes. The changes go to
-changes.json in PANDORA_DATA, apart from catalog.json, which catalog.py writes again. add takes a .nes, .gba or arcade .zip
-file and records it in added.json, then looks for its screenshot (shots.py). It never writes to a card."""
+changes.json in PANDORA_DATA, apart from catalog.json, which catalog.py writes again. add takes a game of a console, a
+.zip with one inside or an arcade .zip, and records it in added.json, then looks for its screenshot (shots.py). It never writes to a card."""
 import argparse,json,os,re,sqlite3,sys,types
 from pathlib import Path
 import added,build,classics,shots
@@ -43,9 +43,13 @@ def one(text,games,kind='visible'):
     show(found)
     return None
 def saved(folder):
-    """What the commands write, to tell whether a failed one left anything behind."""
+    """What the commands write, to tell whether a failed one left anything behind. An added file, which may be a whole disc,
+    by its size and time."""
     files=[folder/'changes.json',folder/'added.json',*sorted((folder/'added').glob('*'))]
-    return {p.name:p.read_bytes() for p in files if p.is_file() and p.suffix!='.new'}   # a temp file is nothing saved
+    def state(p):
+        if p.parent.name!='added': return p.read_bytes()
+        s=p.stat(); return s.st_size,s.st_mtime_ns
+    return {p.name:state(p) for p in files if p.is_file() and p.suffix!='.new'}   # a temp file is nothing saved
 def warn(catalog,changes):
     for problem in build.stale(catalog,changes): print(f'Aviso: {problem}',file=sys.stderr)
 def load(folder):
@@ -126,7 +130,7 @@ def main(argv=None):
     for name,text in(('fav','mark a favourite'),('unfav','remove the mark'),('cat','move a game to another button')):
         commands.add_parser(name,help=text).add_argument('game')
     commands.choices['cat'].add_argument('category')
-    add=commands.add_parser('add',help='add a .nes, .gba or arcade .zip file'); add.add_argument('file')
+    add=commands.add_parser('add',help='add a console game or a .zip file'); add.add_argument('file')
     add.add_argument('--title'); add.add_argument('--cat',help='its button; Otros when not given')
     add.add_argument('--emu',type=int,help='arcade: the emulator number')
     commands.add_parser('remove',help='take an added game out').add_argument('game')

@@ -89,10 +89,10 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 <footer>No incluye Recientes, ni los favoritos que cambies después en la consola.</footer>
 </main>
 <dialog id="adding" aria-labelledby="adding-title"><h2 id="adding-title">Agregar juego</h2><form id="form">
-<label>Archivo (.nes, .gba o .zip de arcade)<input id="file" type="file" accept=".nes,.gba,.zip"></label>
+<label>Archivo (juego de consola o .zip)<input id="file" type="file" accept=".nes,.gba,.sfc,.smc,.gb,.gbc,.gg,.sms,.md,.gen,.smd,.bin,.img,.pbp,.zip"></label>
 <label>Título (opcional)<input id="title" type="text" autocomplete="off" placeholder="El del nombre del archivo"></label>
 <label>Categoría<select id="category"><option value="">Sin elegir (Otros, o la que ya tenía)</option></select></label>
-<label id="emu-field" hidden>Emulador (opcional, un número)<input id="emu" type="text" inputmode="numeric" autocomplete="off" placeholder="Automático"></label>
+<label id="emu-field" hidden>Emulador (opcional, un número; solo arcade)<input id="emu" type="text" inputmode="numeric" autocomplete="off" placeholder="Automático"></label>
 <p id="add-error" role="alert" hidden></p>
 <div><button id="add-no" type="button">Cancelar</button><button id="add-yes">Agregar</button></div></form></dialog>
 <dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-text"></p><div><button id="no" type="button"></button><button id="yes" type="button"></button></div></dialog>
@@ -101,7 +101,7 @@ const $=id=>document.getElementById(id),num=x=>x.toLocaleString('es-AR');
 /* as added.glued: capitals and digits only */
 const glued=s=>s.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve(),unsent=0,busy=false,sending=false;
-const UPLOAD=512*1024*1024;   /* as page.py */
+const UPLOAD=1024*1024*1024;   /* as page.py */
 const rows=new Map(),waiting=new Map();   /* by id: each row, and the taps not answered yet */
 let early=false;const touched=new Set();  /* the list was drawn with taps not answered, and what was tapped since */
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
@@ -117,7 +117,7 @@ function row(game){
  const name=el('span',game.name);li.append(name);
  if(game.added){   /* only an added game can be taken out */
   const out=el('button','✕');out.type='button';out.className='out';out.setAttribute('aria-label','Sacar: '+game.name);
-  out.onclick=()=>discard(game);li.className='added';name.append(' ',el('small',game.noimage?'agregado · sin imagen':'agregado'));li.append(out);
+  out.onclick=()=>discard(game);li.className='added';name.append(' ',el('small',['agregado',game.try&&'a probar',game.noimage&&'sin imagen'].filter(Boolean).join(' · ')));li.append(out);
  }
  li.append(star);rows.set(game.id,li);paint(game);return li;
 }
@@ -234,14 +234,14 @@ function uploading(on){
  sending=on;$('add-yes').disabled=$('add-no').disabled=on;$('add-yes').textContent=on?'Agregando y buscando imagen…':'Agregar';
 }
 function added(data){
- const {id,category,emu,warnings,noimage}=data.new;
+ const {id,category,emu,warnings,noimage,try:untried}=data.new;
  rows.delete(id);update(data);$('adding').close();
  const game=games.find(g=>g.id==id),at=tabs.findIndex(([name])=>name==category);
  tab=tabs[at]?.[1].some(i=>games[i]==game)?at:0;
  $('q').value='';draw();
  done('✓ Agregado: '+game.name,[`Está en ${category}. Llega a la consola con «Pasar a consola».`,
   noimage||'Tiene imagen.',
-  emu==null?'':`Emulador ${emu}, a probar en la consola. Otro: agregá el mismo .zip con otro número.`,
+  emu!=null?`Emulador ${emu}, a probar en la consola. Otro: agregá el mismo .zip con otro número.`:untried?'A probar en la consola.':'',
   ...warnings.map(w=>'Aviso: '+w)].filter(Boolean).join('\n'));
  const li=rows.get(id);li.classList.add('fresh');
  pad();li.scrollIntoView({block:'center'});li.lastChild.focus({preventScroll:true});
@@ -249,7 +249,7 @@ function added(data){
 function add(){
  const file=$('file').files[0];
  if(!file)return wrong('Elegí un archivo.');
- if(file.size>UPLOAD)return wrong('El archivo es demasiado grande: el máximo son 512 MB.');
+ if(file.size>UPLOAD)return wrong('El archivo es demasiado grande: el máximo es 1 GB.');
  const headers={'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)};
  for(const [name,value] of [['Title',$('title').value.trim()],['Category',$('category').value],['Emu',zip()?$('emu').value.trim():'']])
   if(value)headers['X-'+name]=encodeURIComponent(value);

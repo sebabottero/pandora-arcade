@@ -11,6 +11,11 @@ Versions follow `MAJOR.MINOR.PATCH`. Each one is a git tag, such as `v1.0.0`, on
   at a time. Not tried on the real card yet.
 - **Games from the page:** "+ Agregar juego" adds a `.nes`, `.gba` or arcade `.zip` file as `pandora.py add` does, and an added
   game has a button to take it out.
+- **More systems:** `add` also takes SNES, Game Boy / Color, Game Gear, Master System, Mega Drive and PS1 (one file per
+  game) files. They are marked "a probar". Not tried on the console.
+- **Zip files:** a downloaded `.zip` with one console game is added as that game. Several games, a system with no emulator
+  and a format that is not supported are refused, also a DS game, which was taken as arcade before. The page takes files up to
+  1 GB.
 - **Own videos:** `movies-propias/<name on the card>.avi` in the data folder goes into the package as the video of that game.
   Not seen on the console yet.
 - **Screenshots:** an added game gets an in-game screenshot from libretro as its video, when `ffmpeg` is installed; else it is

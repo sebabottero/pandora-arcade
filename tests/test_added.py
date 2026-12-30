@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import struct
 import sys
+import tempfile
 import unittest
 import urllib.error
 import zipfile
@@ -19,8 +20,10 @@ from unittest import mock
 from test_build import ROOT, card, snapshot
 from test_pandora import Cli
 
+import added
 import build
 import classics
+import pandora
 import shots
 
 
@@ -41,6 +44,21 @@ FACTORY = [factory(1, 'mario', 'NES', 9, '.nes', 'roms', 'Mario (NES)'),
 NES = b'NES\x1a' + bytes(60)
 GBA = bytes(0xB2) + b'\x96' + bytes(20)
 EMPTY = dict(next=100000, games=[], gone=[])
+# made-up files that pass the content check of their system
+SYNC = b'\0' + b'\xff' * 10 + b'\0'
+SNES = bytes(32 << 10)
+GB = bytes(0x104) + bytes.fromhex('ceed6666cc0d000b') + bytes(20)
+GG = bytes(8 << 10)
+MD = bytes(0x100) + b'SEGA' + bytes(20)
+SMD = bytes(8) + b'\xaa\xbb' + bytes(20)
+DISC = SYNC + bytes(16 * 2352 - 12 + 24) + b'PLAYSTATION' + bytes(100)
+PBP = b'\0PBP' + bytes(20)
+# suffix -> content, system, emulator and card folder
+CONSOLES = {'.sfc': (SNES, 'SNES', 15, 'romssfc'), '.smc': (SNES + bytes(512), 'SNES', 15, 'romssfc'),
+            '.gb': (GB, 'GBC', 12, 'romsgbc'), '.gbc': (GB, 'GBC', 12, 'romsgbc'), '.gg': (GG, 'GG', 13, 'romsgg'),
+            '.sms': (GG + bytes(512), 'SMS', 13, 'romsgg'), '.md': (MD, 'MD', 17, 'romsmd'),
+            '.gen': (bytes(1) + MD, 'MD', 17, 'romsmd'), '.smd': (SMD, 'MD', 17, 'romsmd'),
+            '.bin': (DISC, 'PS1', 16, 'romsp'), '.img': (DISC, 'PS1', 16, 'romsp'), '.pbp': (PBP, 'PS1', 16, 'romsp')}
 
 
 def offline(case):
@@ -192,6 +210,312 @@ class Console(Added):
                 self.assertIn('no cambié nada', self.refused('add', *args))
 
 
+class Zip(Added):
+    """A .zip as it is downloaded."""
+
+    def test_criterion_5_a_ds_zip_is_refused_and_nothing_is_written(self):
+        before = snapshot(self.data)
+        self.assertIn('no tiene emulador', self.refused('add', self.zip('Some DS Game.zip', 'Some DS Game.nds')))
+        self.assertEqual(snapshot(self.data), before)
+
+
+    def packed(self, name, entries, compression=zipfile.ZIP_DEFLATED):
+        """A .zip with these entries: name -> content."""
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w', compression) as z:
+            for entry, content in entries.items():
+                z.writestr(entry, content, compression)
+        return self.file(name, out.getvalue())
+
+    def refused_untouched(self, says, *args):
+        before = snapshot(self.data)
+        text = self.refused('add', *args)
+        self.assertIn(says, text)
+        self.assertEqual(snapshot(self.data), before)
+        return text
+
+    def test_criterion_3_a_zip_with_one_console_game_is_added_as_that_game(self):
+        path = self.packed('download-123.zip', {'Cool Game (USA)/': b'', 'Cool Game (USA)/Cool Game (USA).sfc': SNES,
+                                                'Cool Game (USA)/README.txt': b'x', 'readme.nes': b'x',
+                                                '__MACOSX/._Cool Game (USA).sfc': b'x', '._other.sfc': b'x',
+                                                'LICENSE.md': b'# Licence', 'cover.jpg': b'x'})
+        self.assertIn('SNES', self.ok('add', path))
+        record, = self.added()['games']
+        self.assertEqual((record['game'], record['suffix'], record['emu'], record['title']),
+                         ('CoolGameUSA', '.sfc', 15, 'Cool Game'))
+        self.assertEqual((self.data / 'added' / 'CoolGameUSA.sfc').read_bytes(), SNES)
+        self.assertIn('ya está agregado', self.refused('add', path))
+        self.assertIn('ya está en el catálogo', self.refused('add', self.packed('x.zip', {'Mario.nes': NES})))
+        for entries in ({'a.md': MD}, {'b.md': bytes(1) + MD}, {'c.bin': DISC}, {'d.nes': NES}, {'e.gba': GBA},
+                        {'f.cue': b'FILE "f.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n', 'f.bin': DISC}):
+            with self.subTest(list(entries)):
+                self.ok('add', self.packed('any.zip', entries))
+        self.assertEqual([g['game'] + g['suffix'] for g in self.added()['games'][1:]],
+                         ['a.md', 'b.md', 'c.bin', 'd.nes', 'e.gba', 'f.bin'])
+
+    def test_criterion_3_a_utf_8_name_without_its_mark_is_read_as_utf_8(self):
+        path = self.packed('old.zip', {'PokXXmon.gb': GB})
+        content = Path(path).read_bytes().replace(b'PokXXmon', 'Pokémon'.encode())
+        Path(path).write_bytes(content)
+        self.ok('add', path)
+        self.assertEqual(self.added()['games'][0]['title'], 'Pokémon')
+
+    def test_criterion_4_a_zip_without_a_console_game_stays_an_arcade_one_byte_for_byte(self):
+        path = self.packed('newset.zip', {'p1.bin': b'chip', 'c1.img': bytes(64), 'notes.md': b'# SEGA board',
+                                          'ReadMe.nes': b'x', 'sub\\readme.sfc': b'x', '__MACOSX/a.gb': b'x', '._b.gg': b'x'})
+        self.assertIn('a probar', self.ok('add', path))
+        self.assertEqual((self.data / 'added' / 'newset.zip').read_bytes(), Path(path).read_bytes())
+        # an entry that cannot be read (marked as encrypted) is not proof of a console game
+        self.ok('add', self.locked(self.packed('other.zip', {'p1.bin': b'chip'})))
+        self.assertEqual([g['suffix'] for g in self.added()['games']], ['.zip', '.zip'])
+
+    def test_criterion_5_an_unsupported_system_or_several_games_are_refused_with_the_reason(self):
+        for suffix in ('.nds', '.n64', '.z64', '.v64', '.pce', '.gdi', '.cdi', '.cso', '.fds'):
+            with self.subTest(suffix):
+                self.refused_untouched('no tiene emulador', self.packed('x.zip', {f'Game{suffix.upper()}': b'x'}))
+        for suffix in ('.iso', '.cue', '.chd', '.7z', '.zip'):
+            with self.subTest(suffix):
+                self.refused_untouched('formato no soportado', self.packed('x.zip', {f'game{suffix}': b'x'}))
+        for entries in ({'one.sfc': SNES, 'two.gb': GB}, {'one.nes': NES, 'two.nds': b'x'},
+                        {'a.bin': DISC, 'b.bin': DISC}):
+            with self.subTest(list(entries)):
+                text = self.refused_untouched('varios juegos', self.packed('x.zip', entries))
+                for name in entries:
+                    self.assertIn(name, text)
+        tracks = b'FILE "g.bin" BINARY\n TRACK 01 MODE2/2352\n TRACK 02 AUDIO\n'
+        files = b'FILE "1.bin" BINARY\n TRACK 01 MODE2/2352\nFILE "2.bin" BINARY\n TRACK 02 AUDIO\n'
+        for entries in ({'g.cue': tracks, 'g.bin': DISC}, {'g.cue': files, '1.bin': DISC, '2.bin': bytes(64)}):
+            with self.subTest(list(entries)):
+                self.refused_untouched('varias pistas', self.packed('x.zip', entries))
+        self.refused_untouched('--emu es solo', self.packed('x.zip', {'one.sfc': SNES}), '--emu', '11')
+        self.refused_untouched('no es un archivo .bin: ', self.packed('x.zip', {'n.bin': SYNC + bytes(40000)}))
+
+    def locked(self, path):
+        """Mark the first entry of a .zip as encrypted, in its two headers."""
+        content = bytearray(Path(path).read_bytes())
+        content[6] |= 1
+        content[content.index(b'PK\x01\x02') + 8] |= 1
+        Path(path).write_bytes(content)
+        return path
+
+    def test_criterion_6_a_broken_zip_is_refused_and_nothing_is_written(self):
+        def damaged(compression):
+            path = self.packed('bad.zip', {'g.sfc': SNES}, compression)
+            content = bytearray(Path(path).read_bytes())
+            content[35:55] = b'\xff' * 20     # the header of the entry ends at 35
+            Path(path).write_bytes(content)
+            return path
+
+        def unknown_method():
+            path = self.packed('bad.zip', {'g.sfc': SNES})
+            content = bytearray(Path(path).read_bytes())
+            content[8] = content[content.index(b'PK\x01\x02') + 10] = 99
+            Path(path).write_bytes(content)
+            return path
+
+        for name, make in (('stored', lambda: damaged(zipfile.ZIP_STORED)), ('deflate', lambda: damaged(zipfile.ZIP_DEFLATED)),
+                           ('bzip2', lambda: damaged(zipfile.ZIP_BZIP2)), ('lzma', lambda: damaged(zipfile.ZIP_LZMA)),
+                           ('encrypted', lambda: self.locked(self.packed('bad.zip', {'g.sfc': SNES}))),
+                           ('method', unknown_method), ('cut', lambda: self.file('bad.zip', b'PK\x03\x04 cut'))):
+            with self.subTest(name):
+                self.refused_untouched('el .zip está roto', make())
+
+    def test_criterion_6_a_failure_to_write_the_unpacked_file_is_not_told_as_a_broken_zip(self):
+        def full(path, mode='r', *args, **kwargs):
+            if mode == 'wb':
+                raise OSError(28, 'No space left on device')
+            return open(path, mode, *args, **kwargs)
+
+        path = self.packed('x.zip', {'g.sfc': SNES})
+        with mock.patch.object(added, 'open', full, create=True):
+            text = self.refused_untouched('No space left', path)
+        self.assertNotIn('roto', text)
+
+    def test_criterion_7_only_the_game_is_unpacked_under_its_cleaned_name_and_up_to_a_limit(self):
+        own = tempfile.TemporaryDirectory()      # not in self.temp, which a refusal must not touch at all
+        self.addCleanup(own.cleanup)
+        temp = Path(own.name)
+        with mock.patch.object(tempfile, 'tempdir', str(temp)), mock.patch.object(added, 'LIMIT', len(SNES)), \
+             mock.patch.object(added, 'DISC_LIMIT', len(DISC)):
+            self.refused_untouched('demasiado grande', self.packed('x.zip', {'big.sfc': SNES + bytes(1024)}))
+            self.refused_untouched('demasiado grande', self.packed('x.zip', {'big.pbp': PBP + bytes(len(DISC))}))
+            self.ok('add', self.packed('x.zip', {'../../evil (1).sfc': SNES}))
+            self.ok('add', self.packed('y.zip', {'/abs/..\\..\\disc.pbp': PBP + bytes(len(SNES))}))   # over LIMIT: a disc
+        self.assertEqual(sorted(p.name for p in (self.data / 'added').iterdir()), ['disc.pbp', 'evil1.sfc'])
+        self.assertEqual(list(temp.iterdir()), [])
+        self.assertEqual([p.name for p in self.temp.rglob('*') if p.name.startswith(('evil (', 'abs', 'game.'))], [])
+
+
+class Edges(Zip):
+    """Attacks on the refusals and on the content checks."""
+    test_criterion_5_a_ds_zip_is_refused_and_nothing_is_written = None      # only the helpers of Zip are wanted
+    test_criterion_3_a_zip_with_one_console_game_is_added_as_that_game = None
+    test_criterion_3_a_utf_8_name_without_its_mark_is_read_as_utf_8 = None
+    test_criterion_4_a_zip_without_a_console_game_stays_an_arcade_one_byte_for_byte = None
+    test_criterion_5_an_unsupported_system_or_several_games_are_refused_with_the_reason = None
+    test_criterion_6_a_broken_zip_is_refused_and_nothing_is_written = None
+    test_criterion_6_a_failure_to_write_the_unpacked_file_is_not_told_as_a_broken_zip = None
+    test_criterion_7_only_the_game_is_unpacked_under_its_cleaned_name_and_up_to_a_limit = None
+
+    def test_criterion_1_files_at_the_edge_of_each_content_check(self):
+        disc = lambda sector, start=SYNC: start + bytes(sector * 2352 - len(start) + 24) + b'PLAYSTATION' + bytes(2352)
+        for suffix, content in (('.sfc', bytes(33 << 10)), ('.smc', bytes((64 << 10) + 512)), ('.gg', bytes(16 << 10)),
+                                ('.sms', bytes(8 << 10)), ('.smd', MD)):
+            with self.subTest(suffix, size=len(content)):
+                self.ok('add', self.file(f'good{suffix[1:]}{suffix}', content))
+        for suffix, content in (('.sfc', bytes(31 << 10)), ('.sfc', bytes((32 << 10) + 100)),
+                                ('.gg', bytes((8 << 10) - 1)), ('.sms', bytes((8 << 10) + 100)), ('.gg', b''),
+                                ('.gb', bytes(1) + GB), ('.gbc', GB[:0x108]),
+                                ('.md', bytes(2) + MD), ('.gen', MD[1:]), ('.smd', bytes(9) + b'\xaa\xbb' + bytes(20)),
+                                ('.bin', disc(15)), ('.img', disc(17)), ('.bin', disc(16, b'')), ('.bin', DISC[:2352]),
+                                ('.pbp', b'PBP\0' + bytes(20))):
+            with self.subTest(suffix, size=len(content)):
+                self.refused_untouched(f'no es un archivo {suffix}', self.file(f'bad{suffix}', content))
+
+    def test_criterion_5_a_cue_that_does_not_describe_one_disc_of_one_track_is_refused(self):
+        sheet = b'FILE "g.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n'
+        for entries in ({'g.cue': b'not a sheet', 'g.bin': DISC}, {'g.cue': sheet, 'g.bin': DISC, 'h.bin': DISC},
+                        {'g.cue': sheet, 'h.cue': sheet, 'g.bin': DISC}, {'g.cue': sheet, 'g.bin': bytes(64)},
+                        {'g.cue': sheet, 'g.sfc': SNES}, {'g.cue': sheet, 'g.bin': DISC, 'other.sfc': SNES},
+                        {'g.CUE': sheet + b'  track 02 AUDIO\r\n', 'g.bin': DISC}):
+            with self.subTest(list(entries), sheet=entries.get('g.cue')):
+                self.refused_untouched('el .zip' if len(entries) > 2 else '.zip', self.packed('x.zip', entries))
+        marked = b'\xef\xbb\xbffile "g.img" binary\n    track 01 mode2/2352\n'
+        self.ok('add', self.packed('x.zip', {'Disc/G.CUE': marked, 'Disc/g.img': DISC}))
+        self.assertEqual([g['game'] + g['suffix'] for g in self.added()['games']], ['g.img'])
+
+    def test_criterion_7_a_zip_that_lies_about_the_size_of_its_entry_adds_nothing(self):
+        self.assertEqual((added.LIMIT, added.DISC_LIMIT), (64 << 20, 1 << 30))
+        for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with self.subTest(compression):
+                path = self.packed('lie.zip', {'g.sfc': bytes(96 << 10)}, compression)
+                content = bytearray(Path(path).read_bytes())
+                for at in (22, content.index(b'PK\x01\x02') + 24):    # the size once unpacked, in both headers
+                    content[at:at + 4] = struct.pack('<I', 32 << 10)    # a size that would pass the content check
+                Path(path).write_bytes(content)
+                with mock.patch.object(added, 'LIMIT', 64 << 10):
+                    self.refused_untouched('roto', path)
+
+    def test_criterion_5_a_refusal_after_looking_inside_the_zip_writes_nothing(self):
+        for entries, more, says in (({'neogeo.sfc': SNES}, (), 'BIOS'),
+                                    ({'ゲーム.sfc': SNES}, (), 'no tiene letras'),
+                                    ({'.sfc': SNES}, (), 'no tiene letras'),
+                                    ({'mine.sfc': SNES}, ('--title', '  '), 'título'),
+                                    ({'mine.sfc': SNES}, ('--cat', 'shooters'), 'categoría'),
+                                    ({'mine.sfc': b'text'}, (), 'no es un archivo .sfc')):
+            with self.subTest(says, entries=list(entries)):
+                self.refused_untouched(says, self.packed('x.zip', entries), *more)
+
+    def test_criterion_7_a_name_too_long_for_a_disk_saves_no_game(self):
+        path = self.packed('x.zip', {'a' * 300 + '.sfc': SNES})
+        before = sorted(p for p in self.data.rglob('*') if p.is_file())
+        code, text = self.run_cli('add', path)      # an empty added/ folder may be left: no file
+        self.assertEqual((code, sorted(p for p in self.data.rglob('*') if p.is_file())), (1, before), text)
+
+    def test_criterion_2_without_a_factory_gba_game_a_new_system_is_refused_and_nothing_is_written(self):
+        self.write_catalog([r for r in FACTORY if r['platform'] != 'GBA'])
+        self.refused_untouched('de GBA', self.file('new.sfc', SNES))
+
+
+class Reasons(Added):
+    """A refusal gives the reason that applies."""
+    packed, refused_untouched = Zip.packed, Zip.refused_untouched
+
+    def test_criterion_5_a_dreamcast_download_with_its_tracks_has_no_emulator(self):
+        for sheet in ('disc.gdi', 'disc.CDI'):
+            with self.subTest(sheet):
+                entries = {sheet: b'3', 'track01.bin': DISC, 'track02.bin': bytes(64), 'track03.bin': DISC}
+                self.assertNotIn('varios', self.refused_untouched('no tiene emulador', self.packed('x.zip', entries)))
+
+    def test_criterion_5_a_cue_that_cannot_be_used_next_to_its_disc_is_the_reason_given(self):
+        sheet = 'FILE "g.bin" BINARY\n TRACK 01 MODE2/2352\n'
+        for entries in ({'g.cue': b'not a sheet', 'g.bin': DISC}, {'g.cue': sheet.encode('utf-16'), 'g.bin': DISC},
+                        {'g.cue': sheet.encode(), 'g.pbp': PBP}):
+            with self.subTest(list(entries), sheet=entries['g.cue']):
+                text = self.refused_untouched('formato no soportado', self.packed('x.zip', entries))
+                self.assertIn('(g.cue)', text)
+                self.assertNotIn('varios', text)
+
+    def test_criterion_5_more_formats_that_cannot_start_are_not_taken_as_arcade(self):
+        for says, suffixes in (('formato no soportado', ('.ecm', '.mdf', '.mds')), ('no tiene emulador', ('.rvz', '.wbfs'))):
+            for suffix in suffixes:
+                with self.subTest(suffix):
+                    self.refused_untouched(says, self.packed('x.zip', {f'game{suffix}': b'x'}))
+        self.refused_untouched('formato no soportado', self.packed('x.zip', {'g.mds': b'x', 'g.mdf': DISC}))
+
+    def test_criterion_5_a_disc_next_to_other_tracks_without_a_cue_is_refused(self):
+        for entries in ({'g (Track 1).bin': DISC, 'g (Track 2).bin': bytes(64)}, {'g.img': DISC, 'audio.BIN': bytes(64)}):
+            with self.subTest(list(entries)):
+                self.refused_untouched('varias pistas', self.packed('x.zip', entries))
+
+    def test_criterion_5_only_an_arcade_game_added_twice_suggests_emu(self):
+        for path, arcade in ((self.file('new.nes', NES), False), (self.packed('x.zip', {'other.sfc': SNES}), False),
+                             (self.zip('newset.zip'), True)):
+            with self.subTest(path):
+                self.ok('add', path)
+                text = self.refused_untouched('ya está agregado', path)
+                self.assertEqual('--emu' in text, arcade, text)
+
+
+class Systems(Added):
+    """The systems that the factory has no game of, or only a few."""
+
+    def test_criterion_1_each_console_suffix_is_added_and_its_content_is_checked(self):
+        for suffix, (content, system, emu, _) in CONSOLES.items():
+            with self.subTest(suffix):
+                name = f'new{suffix[1:]}{suffix.upper()}'
+                self.assertIn(f'no es un archivo {suffix}', self.refused('add', self.file(name, b'not a game')))
+                self.assertIn(system, self.ok('add', self.file(name, content)))
+                record = self.added()['games'][-1]
+                self.assertEqual((record['suffix'], record['emu'], record['base']), (suffix, emu, [3, 'sma']))
+        self.assertIn('--emu es solo', self.refused('add', self.file('e.sfc', SNES), '--emu', '15'))
+
+    def test_criterion_2_each_system_gets_its_emulator_and_folder_with_no_factory_game_to_copy(self):
+        for suffix, (content, *_) in CONSOLES.items():
+            self.ok('add', self.file(f'new{suffix[1:]}{suffix}', content))
+        self.assertEqual(self.ok('find', 'newsfc').count('(a probar)'), 1)
+        rows = self.built()
+        for suffix, (content, system, emu, folder) in CONSOLES.items():
+            with self.subTest(suffix):
+                row = rows[f'new{suffix[1:]}']
+                fields = [row[k] for k in ('max_life', 'min_life', 'difficulty', 'wait_time', 'charge_type',
+                                           'support_state', 'support_hd', 'arcade')]
+                self.assertEqual((row['emu_type'], row['suffix'], row['cfg']), (emu, suffix, (0, 0, -1, 0)))
+                self.assertEqual(fields, [0, 0, 0, 1140 if system == 'PS1' else 360, 0, 1, 1, int(system in ('MD', 'PS1'))])
+                self.assertEqual((self.out / folder / f'new{suffix[1:]}{suffix}').read_bytes(), content)
+        self.assertEqual(list(self.out.rglob('*.cfg')), [])
+        self.ok('remove', '100000')         # its "gone" entry is read back
+        self.assertNotIn('newsfc', self.built())
+
+
+    def test_criterion_2_the_category_and_a_mark_of_the_card_reach_a_new_system_game(self):
+        self.ok('add', self.file('disc.pbp', PBP), '--cat', 'Peleas')
+        row = self.built(self.read_from_card('disc'))['disc']      # its third and fourth values there are 0, 0
+        self.assertEqual((row['game_type'], row['extra_info'], row['cfg']),
+                         (classics.LISTS['Peleas'][0], build.FAV, (0, 1, 0, 0)))
+
+    def test_criterion_2_a_record_with_the_emulator_of_another_system_stops_before_writing(self):
+        self.ok('add', self.file('new.sfc', SNES))
+        data = self.added()
+        data['games'][0]['emu'] = 9
+        (self.data / 'added.json').write_text(json.dumps(data))
+        self.refused_build('added.json')
+
+
+class Saved(Added):
+    def test_the_added_files_are_not_read_to_tell_whether_a_command_saved_something(self):
+        self.ok('add', self.file('new.nes', NES))
+        real = Path.read_bytes
+
+        def read(path):
+            self.assertNotEqual(path.parent.name, 'added', 'a disc image would fill the memory')
+            return real(path)
+
+        with mock.patch.object(Path, 'read_bytes', read):
+            before = pandora.saved(self.data)
+        self.assertIn('new.nes', before)
+
+
 class Arcade(Added):
     def emu(self, name):
         return {g['game']: g['emu'] for g in self.added()['games']}[name]
@@ -269,6 +593,21 @@ class Arcade(Added):
 
 class Package(Added):
     """What build.py does with added.json."""
+
+    def test_an_added_json_written_before_the_new_systems_still_loads_and_builds(self):
+        record = lambda i, game, suffix, emu, base: dict(id=i, game=game, suffix=suffix, emu=emu, title=game, cat='Otros', base=base)
+        old = dict(next=100004, gone=['gone|.nes', 'left|.gba', 'out|.zip'],
+                   games=[record(100000, 'brew', '.nes', 9, [1, 'mario']), record(100001, 'adv', '.gba', 10, [3, 'sma']),
+                          record(100003, 'newset', '.zip', 51, [7, 'mslug'])])
+        (self.data / 'added.json').write_text(json.dumps(old))
+        (self.data / 'added').mkdir()
+        for name in ('brew.nes', 'adv.gba', 'newset.zip'):
+            (self.data / 'added' / name).write_bytes(name.encode())
+        rows = self.built()
+        self.assertEqual([(rows[g]['emu_type'], rows[g]['cfg']) for g in ('brew', 'adv', 'newset')],
+                         [(9, (0, 0, 10, 11)), (10, (0, 0, 30, 31)), (51, (0, 0, 70, 71))])
+        for rel in ('roms/brew.nes', 'romsmgba/adv.gba', 'roms_3h/newset.zip'):
+            self.assertEqual((self.out / rel).read_bytes(), Path(rel).name.encode())
 
     def test_without_added_json_the_package_is_the_same_byte_by_byte(self):
         self.built()

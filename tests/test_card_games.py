@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_added import FACTORY, GBA, NES, offline
+from test_added import CONSOLES, FACTORY, GBA, NES, offline
 from test_build import card as game_folder
 from test_card import INFO, FakeDisk, config, tree
 from test_card_update import GALAGA, TETRIS, Update
@@ -132,6 +132,41 @@ class Games(Update):
         self.assertEqual(self.saved_changes(), {})
         self.assertEqual(self.undo('original'), 0, self.out)
         self.assertEqual(self.saved_changes(), saved)
+
+
+    def test_criterion_9_the_folders_of_the_new_systems_are_written_and_undone(self):
+        disk = self.written()
+        before = tree(disk['part'])
+        games = {f'{folder}/new{suffix[1:]}{suffix}': content for suffix, (content, _, _, folder) in CONSOLES.items()}
+        for rel, content in games.items():
+            self.assertFalse((disk['part'] / rel).parent.exists())
+            self.cli('add', self.file(Path(rel).name, content))
+        self.again()
+        self.assertEqual({rel: (disk['part'] / rel).read_bytes() for rel in games}, games)
+        self.assert_ready(disk)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assert_ready(disk)
+        for _ in range(2):      # written again, then accepted as the card has it
+            self.again()
+        self.assertEqual({rel: (disk['part'] / rel).read_bytes() for rel in games}, games)
+
+
+    def test_criterion_9_a_file_of_a_new_folder_that_a_write_replaces_is_saved_and_comes_back(self):
+        disk = self.written()
+        (disk['part'] / 'romsp').mkdir()
+        (disk['part'] / 'romsp' / 'Disc.pbp').write_bytes(b'not of this write')
+        self.cli('add', self.file('Disc.pbp', CONSOLES['.pbp'][0]))
+        self.again()
+        self.assertEqual((self.saves()[-1] / 'files' / 'romsp' / 'Disc.pbp').read_bytes(), b'not of this write')
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual((disk['part'] / 'romsp' / 'Disc.pbp').read_bytes(), b'not of this write')
+
+    def test_criterion_9_a_new_folder_file_changed_after_its_write_stops_the_next_one(self):
+        self.cli('add', self.file('Disc.sfc', CONSOLES['.sfc'][0]))
+        disk = self.written()
+        (disk['part'] / 'romssfc' / 'Disc.sfc').write_bytes(b'changed on the console')
+        self.refused_update(disk, 'romssfc/Disc.sfc')
 
 
 class KeptByUndo(Games):

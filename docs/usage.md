@@ -94,17 +94,33 @@ The messages are in Spanish. The exit code is 1 when nothing was found or change
 ### Add and remove games
 
 ```sh
-python3 pandora.py add game.nes --cat Peleas         # also .gba and arcade .zip; --title T, else the file name
+python3 pandora.py add game.nes --cat Peleas         # a console game (see below); --title T, else the file name
+python3 pandora.py add download.zip                  # a .zip with one console game inside adds that game
 python3 pandora.py add set.zip --emu 51              # arcade only; the same .zip again changes the emulator
 python3 pandora.py remove 100000                     # an added game, by id or name
 ```
 
 - **The next `build.py` puts it in the package.** `find` shows it, and `fav` and `cat` work on it.
-- **What is taken:** a `.nes` file with its header, a `.gba` file, or a `.zip`, which is listed and never extracted. A broken or
-  empty `.zip`, one with a console game inside, and the names `neogeo` and `pgm` are refused.
+- **What is taken:** a console game, checked by its content, or a `.zip` (see "Zip files" below).
+
+| System | Suffixes | What is checked | Folder on the card |
+|---|---|---|---|
+| NES | `.nes` | its header | where the factory games of its model are |
+| GBA | `.gba` | its header | where the factory games of its model are |
+| SNES | `.sfc`, `.smc` | at least 32 KiB, whole KiB (512 bytes more are accepted) | `romssfc` |
+| Game Boy / Color | `.gb`, `.gbc` | the start of the Nintendo logo | `romsgbc` |
+| Game Gear, Master System | `.gg`, `.sms` | at least 8 KiB, in blocks of 8 KiB (512 bytes more are accepted) | `romsgg` |
+| Mega Drive | `.md`, `.gen`, `.smd` | `SEGA` in the header (`.smd`: or its copier mark) | `romsmd` |
+| PS1 | `.bin`, `.img`, `.pbp` | a raw disc image with `PLAYSTATION`, or the PBP mark | `romsp` |
+
+- **PS1 is one file per game.** A `.cue` with several tracks is refused, and nothing is converted.
+- **SNES, Game Boy, Game Gear, Master System, Mega Drive and PS1 are "a probar" (to try):** none has been started on the
+  console. They show "sin imagen", as no screenshot is searched for them.
+- **The names `neogeo` and `pgm`** are refused.
 - **Already there:** the file name of any row of the catalog, or the title of a visible game of the same system, is refused
   and the game is named. So is one that was already added.
-- **Name on the card:** only letters and numbers; an arcade one in lower case, keeping `_`. A warning says when that changed the
+- **Name on the card:** only letters and numbers; an arcade one in lower case, keeping `_`. A game from a `.zip` takes the
+  name it has inside. A warning says when that changed the
   name of a `.zip`, as the console may not load it.
 - **Arcade games are "a probar" (to try):** nobody has tried the emulator on the console. Without `--emu` it is the one of the
   factory set with the most similar name, else the most used one.
@@ -114,6 +130,25 @@ python3 pandora.py remove 100000                     # an added game, by id or n
 - **`remove` does not delete from a card:** a file already copied there stays, unused, also after the next write.
 
 See `decisions/010-added-games.md`.
+
+#### Zip files
+
+- **Which kind it is:** a `.zip` with no console file inside is an arcade game, copied as it is. One `.bin` or `.img` counts as
+  a console file only when it is a raw disc image, and a `.md` only with `SEGA` in its header. Folders, `__MACOSX/` and names
+  that start with `._` or `readme` are ignored.
+- **One console game** is unpacked and added as that game; the `.zip` itself is not kept. A `.cue` of one track next to its
+  disc image is ignored. Up to 64 MB, or 1 GB for PS1.
+- **Refused, saying why and writing nothing:** several console games; a system the console has no emulator for (`.nds`,
+  `.n64`, `.z64`, `.v64`, `.pce`, `.gdi`, `.cdi`, `.cso`, `.fds`, `.rvz`, `.wbfs`); a format that is not supported (`.iso`,
+  `.chd`, `.7z`, `.ecm`, `.mdf`, `.mds`, `.zip` inside a `.zip`, or a `.cue` that does not describe the one disc image next to
+  it); a PS1 game with several tracks, by its `.cue` or by other `.bin`/`.img` files next to the disc image; an empty or broken
+  `.zip`, or one whose console game cannot be read (encrypted, for example).
+- **A disc image that cannot be read is not seen:** a `.bin` or `.img` that is encrypted, or packed in a way Python does not
+  read (Deflate64, for example), is not recognised, and with no other console file the `.zip` is added as arcade.
+- **Two zips that each hold `rom.nes`** collide, and `--title` does not help: unzip one and rename the file.
+- **A Mega Drive game named `.bin`** inside a `.zip` is taken as arcade: rename it to `.md`.
+
+See `decisions/017-zip-and-systems.md`.
 
 ### Screenshots
 
@@ -148,7 +183,7 @@ See `decisions/016-screenshots.md`.
 
 Besides the screenshots above, you can put a file in `movies-propias/`, in the data folder, with the name the game has
 **on the card** and `.avi`:
-`movies-propias/SuperMarioAdvance2SuperMarioWorld.avi`. An added `.nes` or `.gba` game has only letters and numbers in that
+`movies-propias/SuperMarioAdvance2SuperMarioWorld.avi`. An added console game has only letters and numbers in that
 name; an added arcade `.zip` keeps `_` too (`my_game.zip` needs `my_game.avi`). `build.py` and "Pasar a consola" copy it to
 `movies/` in the package, where it is the video of that game.
 
@@ -180,9 +215,10 @@ python3 page.py --favs <folder>   # with the stars read from the card (games4000
   goes back and the page says why.
 - **Pending stars:** the page counts the saved stars that differ from the last read of the card, or all of them when there is
   no read. Category changes are not counted.
-- **"+ Agregar juego"** adds a `.nes`, `.gba` or arcade `.zip` file as `pandora.py add` does, with the same refusals. Title and
-  category are optional; for a `.zip` the emulator is too. To change the emulator of an added game, pick the same `.zip` again
-  and write the number: what you leave empty is kept. Up to 512 MB.
+- **"+ Agregar juego"** adds a console game or a `.zip` file as `pandora.py add` does, with the same refusals. Title and
+  category are optional; for an arcade `.zip` the emulator is too (leave it empty for a console game). To change the emulator
+  of an added game, pick the same `.zip` again and write the number: what you leave empty is kept. Up to 1 GB.
+- **A game that was not tried on the console** is marked "a probar".
 - **✕ on a game marked "agregado"** takes it out, after asking, as `pandora.py remove` does. Factory games have no such button.
   A file already on the card stays there, unused.
 - **Rows stay put:** an unmarked game stays in Favoritos, and a marked one in Deportes, until the tab or the search changes.

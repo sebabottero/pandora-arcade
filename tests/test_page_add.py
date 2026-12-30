@@ -1,5 +1,6 @@
 """page.py: adding a game by sending its file, and removing an added one. The rules are those of pandora.py add and remove."""
 import fcntl
+import io
 import json
 import os
 import shutil
@@ -9,10 +10,11 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from unittest import mock
 from urllib.parse import quote
 
-from test_added import FACTORY, GBA, NES, Added
+from test_added import CONSOLES, FACTORY, GBA, NES, SNES, Added
 from test_build import snapshot
 from test_shots import NES_LIST, Libretro, ffmpeg
 from test_page import Server
@@ -131,6 +133,46 @@ class Add(Files):
         self.assertIn(name, self.built())
         self.assertEqual((self.out / 'romsmgba' / f'{name}.gba').read_bytes(), GBA)
         self.assertEqual((self.out / 'romsmgba' / f'{name}.cfg').read_text(), build.GBA_CFG)
+
+
+class Consoles(Files):
+    def test_criterion_8_the_page_takes_the_new_suffixes_and_refuses_as_the_command_does(self):
+        for suffix, (content, *_) in CONSOLES.items():
+            with self.subTest(suffix):
+                state = self.add(self.file(f'new{suffix[1:]}{suffix}', content))
+                self.assertEqual((state['new']['try'], state['new']['emu']), (True, None))
+        state = self.add(self.zip('mine.zip'))
+        self.assertEqual({g['try'] for g in state['games'] if g['added']}, {True})
+        self.assertFalse(any(g['try'] for g in state['games'] if not g['added']))
+        self.assertFalse(self.add(self.file('mine.nes', NES))['new']['try'])
+        for path, says, more in ((self.file('a.sfc', b'x'), 'no es un archivo .sfc', {}),
+                                 (self.zip('b.zip', 'game.nds'), 'no tiene emulador', {}),
+                                 (self.zip('c.zip', 'a.sfc', 'b.gb'), 'varios juegos', {}),
+                                 (self.zip('d.zip', 'game.chd'), 'formato no soportado', {}),
+                                 (self.file('e.sfc', SNES), 'dejalo vacío', dict(emu=15))):
+            with self.subTest(says):
+                self.refused(422, says, path, **more)
+
+    def test_criterion_8_a_console_zip_sent_to_the_page_is_that_game_and_a_refusal_names_no_folder(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w') as z:
+            z.writestr('../../Cool.sfc', SNES)
+            z.writestr('readme.txt', b'x')
+        path = self.file('download.zip', out.getvalue())
+        self.assertIn('dejalo vacío', self.refused(422, '--emu es solo', path, emu=11))
+        new = self.add(path)['new']
+        self.assertEqual((new['emu'], new['try']), (None, True))
+        self.assertEqual([g['game'] + g['suffix'] for g in self.added()['games']], ['Cool.sfc'])
+        body = self.refused(422, 'no es un archivo .sfc', self.zip('bad.zip', 'bad.sfc'))
+        self.assertIn('bad.zip (bad.sfc)', body)
+        self.assertNotIn(os.sep, body)
+
+    def test_criterion_8_the_page_offers_the_suffixes_and_both_have_the_same_limit(self):
+        source = page.PAGE.read_text(encoding='utf8')
+        accepted = source.split('type="file" accept="')[1].split('"')[0].split(',')
+        self.assertEqual(sorted(accepted), sorted(build.SYSTEMS))
+        self.assertEqual(page.UPLOAD, 1 << 30)
+        self.assertIn('const UPLOAD=1024*1024*1024;', source)
 
 
 class Image(Files):
@@ -268,7 +310,7 @@ class Refused(Files):
 
     def test_criterion_6_a_file_over_the_limit_is_read_whole_and_refused_with_the_reason(self):
         with mock.patch.object(page, 'UPLOAD', 1 << 20):
-            self.refused(413, '512 MB', self.file('big.nes', NES + bytes(3 << 20)))
+            self.refused(413, '1 GB', self.file('big.nes', NES + bytes(3 << 20)))
 
     def test_criterion_6_a_body_shorter_than_its_length_adds_nothing(self):
         own = f'127.0.0.1:{self.web.server_port}'
@@ -334,7 +376,7 @@ class Damage(Files):
                            (self.file('empty.gba', b''), 'no es un archivo .gba'),
                            (self.file('empty.zip', b''), 'roto'),
                            (self.zip('cut.zip'), None),
-                           (self.zip('hidden.zip', 'inside/game.nes'), 'juego de consola'),
+                           (self.zip('hidden.zip', 'inside/game.nes'), 'no es un archivo .nes'),
                            (self.file('.nes', NES), 'solo se agregan')):
             if says is None:
                 with open(path, 'r+b') as f:
