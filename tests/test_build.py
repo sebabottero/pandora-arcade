@@ -419,6 +419,94 @@ class AddedGames(Fake):
                     self.assert_refused('SuperGame2TheWorld', self.out, catalog=catalog)
 
 
+class OwnVideos(Fake):
+    """movies-propias/<card name>.avi in the data folder goes into the package as the video of that game."""
+    AVI = b'RIFF\x10\x00\x00\x00AVI LIST made up'
+
+    def setUp(self):
+        super().setUp()
+        self.videos = self.temp / 'movies-propias'
+
+    def video(self, name, content=AVI):
+        self.videos.mkdir(exist_ok=True)
+        (self.videos / name).write_bytes(content)
+
+    def movies(self, out):
+        return {p.name: p.read_bytes() for p in (out / 'movies').glob('*')}
+
+    def test_criterion_13_the_video_of_a_listed_game_goes_in_under_its_name_on_the_card(self):
+        catalog = [*CATALOG, game(21, 'My Game', copy=['extra/bravo.bin', 'roms/My Game.nes'])]
+        catalog[1] = game(5, 'alpha', recent=2, files=['roms/alpha.nes'])
+        shutil.rmtree(self.game)
+        card(self.game, catalog)
+        added = dict(next=100001, gone=[], games=[dict(id=100000, game='Brew', suffix='.nes', emu=9, title='Brew',
+                                                       cat='Otros', base=[5, 'alpha'])])
+        (self.temp / 'added').mkdir()
+        (self.temp / 'added' / 'Brew.nes').write_bytes(b'brew')
+        self.video('ZETA.AVI')          # a factory game, in other letter case
+        self.video('MyGame.avi', self.AVI + b' 2')
+        self.video('Brew.avi', self.AVI + b' 3')
+        result = self.build(self.out, catalog=catalog, added=added, copies=str(self.temp / 'added'),
+                            movies=str(self.videos))
+        self.assertEqual(self.movies(self.out), {'zeta.avi': self.AVI, 'MyGame.avi': self.AVI + b' 2',
+                                                 'Brew.avi': self.AVI + b' 3'})
+        self.assertEqual(result['skipped'], [])
+
+    def test_criterion_13_without_the_folder_the_package_does_not_change(self):
+        self.build(self.out)
+        other = self.temp / 'other'
+        self.build(other, movies=str(self.videos))
+        files = lambda folder: {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+        self.assertEqual(files(other), files(self.out))
+        self.assertFalse((other / 'movies').exists())
+
+    def test_criterion_13_a_video_of_no_listed_game_or_that_is_not_an_avi_is_left_out_and_named(self):
+        self.video('nobody.avi')
+        self.video('mango.avi')             # a hidden game
+        self.video('alpha.avi', b'not a video')
+        self.video('delta.mp4')
+        self.video('._zeta.avi')            # what macOS leaves next to a file
+        self.video('notes.txt')
+        result = self.build(self.out, movies=str(self.videos))
+        self.assertEqual(self.movies(self.out), {})
+        self.assertEqual(result['skipped'], ['alpha.avi no es un video .avi: no va en la tarjeta.',
+                                             'mango.avi no coincide con ningún juego: no va en la tarjeta.',
+                                             'nobody.avi no coincide con ningún juego: no va en la tarjeta.'])
+
+    def test_criterion_13_a_file_too_short_to_be_an_avi_is_left_out_and_a_folder_is_ignored(self):
+        self.video('alpha.avi', b'')
+        self.video('zeta.avi', b'RIFF')
+        (self.videos / 'bravo.avi').mkdir()
+        result = self.build(self.out, movies=str(self.videos))
+        self.assertEqual(self.movies(self.out), {})
+        self.assertEqual(result['skipped'], ['alpha.avi no es un video .avi: no va en la tarjeta.',
+                                             'zeta.avi no es un video .avi: no va en la tarjeta.'])
+
+    def test_criterion_13_a_video_that_cannot_be_read_stops_the_build_before_it_writes(self):
+        self.video('alpha.avi')
+        (self.videos / 'alpha.avi').chmod(0)
+        self.addCleanup((self.videos / 'alpha.avi').chmod, 0o600)
+        with self.assertRaises(OSError):
+            self.build(self.out, movies=str(self.videos))
+        self.assertFalse(self.out.exists())
+
+    def test_criterion_13_the_command_line_takes_the_folder_of_the_data_and_names_what_it_leaves_out(self):
+        data = self.temp / 'data'
+        data.mkdir()
+        (data / 'movies-propias').mkdir()
+        (data / 'movies-propias' / 'alpha.avi').write_bytes(self.AVI)
+        (data / 'movies-propias' / 'nobody.avi').write_bytes(self.AVI)
+        (data / 'catalog.json').write_text(json.dumps(CATALOG))
+        self.assert_sandboxed(self.game, self.out, self.theme)
+        argv = [str(ROOT / 'build.py'), str(self.game), str(self.out), str(self.theme)]
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, {'PANDORA_DATA': str(data)}), mock.patch.object(sys, 'argv', argv), \
+             contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            runpy.run_path(argv[0], run_name='__main__')
+        self.assertEqual(self.movies(self.out), {'alpha.avi': self.AVI})
+        self.assertIn('Aviso: nobody.avi no coincide', said.getvalue())
+
+
 class Content(Fake):
     def test_only_favourites_keep_the_favoritos_mark(self):
         catalog = [dict(r, extra=build.FAV) for r in CATALOG]   # as left by an earlier build

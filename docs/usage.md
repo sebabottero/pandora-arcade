@@ -46,7 +46,8 @@ That data is not in this repo: no ROMs, factory art, image key or card copies.
 | `meta/western_names.tsv` and `meta/nes_nointro.dat` | `catalog.py`, from the data folder |
 | `key.bin`, the image key | `theme.py`, `preview.py` |
 | `changes.json`, written by `pandora.py` and by the stars of `page.py` | `build.py`, `pandora.py`, `page.py` |
-| `added.json` and `added/` (copies of the added files), written by `pandora.py` | `build.py`, `pandora.py`, `page.py` |
+| `added.json` and `added/` (copies of the added files), written by `pandora.py` and `page.py` | `build.py`, `pandora.py`, `page.py` |
+| `movies-propias/`, your own videos, put there by hand | `build.py`, `card.py` |
 | `last-read/` (`games4000.db` and `config.bin` read from the card), written by `page.py --favs` and its two card buttons | `page.py` |
 | `copias-tarjeta/`, what each write replaced, written by `card.py` | `card.py`, `page.py` |
 | `fonts/Bungee.ttf`, `fonts/Rubik.ttf` and `icons/` | `theme.py` |
@@ -113,6 +114,24 @@ python3 pandora.py remove 100000                     # an added game, by id or n
 
 See `decisions/010-added-games.md`.
 
+### Your own videos
+
+Put a file in `movies-propias/`, in the data folder, with the name the game has **on the card** and `.avi`:
+`movies-propias/SuperMarioAdvance2SuperMarioWorld.avi`. An added `.nes` or `.gba` game has only letters and numbers in that
+name; an added arcade `.zip` keeps `_` too (`my_game.zip` needs `my_game.avi`). `build.py` and "Pasar a consola" copy it to
+`movies/` in the package, where it is the video of that game.
+
+- **What goes in:** an `.avi` of a visible or added game, whatever its letter case. The factory videos seen are 304 pixels wide
+  (h264 at 304x220, mpeg4 at 304x224); only the `.avi` header is checked, and nothing is converted.
+- **What stays out:** an `.avi` that matches no listed game, or that is not an AVI file, is named in an `Aviso:` line and the
+  rest of the package is built.
+- **Without the folder** the package is the same as before.
+- **A video taken out of the folder stays on a written card.** Never delete or edit `movies/` on the card: the next write
+  would stop. To go back, put the old `.avi` in `movies-propias/` (a factory one is in `movies/` of the factory GAME folder)
+  and write again, or use `undo` right after the write.
+
+See `decisions/015-own-videos.md`.
+
 ### The page
 
 ```sh
@@ -130,6 +149,11 @@ python3 page.py --favs <folder>   # with the stars read from the card (games4000
   goes back and the page says why.
 - **Pending stars:** the page counts the saved stars that differ from the last read of the card, or all of them when there is
   no read. Category changes are not counted.
+- **"+ Agregar juego"** adds a `.nes`, `.gba` or arcade `.zip` file as `pandora.py add` does, with the same refusals. Title and
+  category are optional; for a `.zip` the emulator is too. To change the emulator of an added game, pick the same `.zip` again
+  and write the number: what you leave empty is kept. Up to 512 MB.
+- **✕ on a game marked "agregado"** takes it out, after asking, as `pandora.py remove` does. Factory games have no such button.
+  A file already on the card stays there, unused.
 - **Rows stay put:** an unmarked game stays in Favoritos, and a marked one in Deportes, until the tab or the search changes.
   Reload to see what `pandora.py` saved.
 - **"Traer de la tarjeta"** reads the favourites of the original card: the stars are then those of the card plus the pending
@@ -138,7 +162,7 @@ python3 page.py --favs <folder>   # with the stars read from the card (games4000
   save. It needs `--game` and `--theme`. The pending changes are cleared only when the write ends well.
 - **Password:** both buttons run `card.py` with `sudo`, which asks for the Mac's password in a dialog of macOS
   (`askpass.py`). The page never sees it. macOS only.
-- **While it works** the stars are disabled and nothing else can start. Do not pull the card. Ctrl-C does not stop a write:
+- **While it works** the stars, adding and removing are disabled and nothing else can start. Do not pull the card. Ctrl-C does not stop a write:
   `page.py` waits for it to end. To finish a cut write press the same button again; `undo` is in the terminal.
 - **Without the card** the page says so and nothing changes.
 - **After a write to the card** from the terminal, run `page.py --favs <copy folder>/package`: until then the page compares
@@ -149,7 +173,7 @@ python3 page.py --favs <folder>   # with the stars read from the card (games4000
 - **Only this computer:** it listens on 127.0.0.1, under an address with a secret that changes on each run.
 
 The page and its messages are in Spanish. See `decisions/011-local-page.md`,
-`decisions/012-page-stars.md` and `decisions/013-page-card.md`.
+`decisions/012-page-stars.md`, `decisions/013-page-card.md` and `decisions/014-page-add.md`.
 
 ### Category buttons
 
@@ -196,14 +220,14 @@ sudo PANDORA_DATA=<data folder> <python with Pillow> card.py write --card origin
 ```
 
 `card.py` builds the package itself: with the favourites, recent games and settings on the card, the changes saved with
-`pandora.py` (for the same game, the computer wins) and the added games. `<factory GAME folder>` is only read.
+`pandora.py` (for the same game, the computer wins), the added games and your own videos. `<factory GAME folder>` is only read.
 
 - **First write of a factory card:** nothing is read from the card, so its marks are not taken.
 - **Later writes:** the card is accepted when it is the same one and its files are those of the last write. `config.bin` and
   `rcp_roms` change while playing: only their shape is checked. Any other difference stops it and names the files. A card put
   back to factory passes by its image.
-- **After a cut,** the same command finishes with the package saved before writing; favourites marked later wait for the next
-  write. After a cut `undo`, run `undo` again.
+- **After a cut,** the same command finishes with the package saved before writing; favourites marked and games added later wait
+  for the next write. After a cut `undo`, run `undo` again.
 - **"La tarjeta está lista":** the card is written and checked, and something on the computer failed afterwards. Fix what the
   message names and run the command it asks for before playing. When only `changes.json` failed in a write, it ends `LISTO`
   with a warning and the saved favourites wait for the next write. A repeated `undo` puts back again what the write

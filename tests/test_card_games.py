@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from test_added import FACTORY, GBA, NES
 from test_build import card as game_folder
@@ -14,6 +16,7 @@ from test_card import INFO, FakeDisk, config, tree
 from test_card_update import GALAGA, TETRIS, Update
 
 import build
+import card
 import pandora
 
 
@@ -209,6 +212,99 @@ class KeptByUndo(Games):
         del journal['kept']
         path.write_text(json.dumps(journal))
         self.again()
+
+
+class OwnVideos(Games):
+    """movies-propias in the data folder, written to the card with the rest of the package."""
+    AVI = b'RIFF\x10\x00\x00\x00AVI LIST made up'
+    MINE, OTHER = 'movies/contra.avi', 'movies/unrelated.avi'
+
+    def video(self, name, content=AVI):
+        (self.data / 'movies-propias').mkdir(exist_ok=True)
+        (self.data / 'movies-propias' / name).write_bytes(content)
+
+    def card_with_videos(self, **files):
+        """A card written once, that had these videos from before."""
+        self.factory[self.OTHER] = b'a factory video of another game'
+        self.factory.update(files)
+        return self.written()
+
+    def test_criterion_13_write_puts_a_new_video_and_undo_removes_it(self):
+        disk = self.card_with_videos()
+        before = tree(disk['part'])
+        self.video('contra.avi')
+        self.video('nobody.avi')
+        self.again()
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), self.AVI)
+        self.assertIn('Aviso: nobody.avi no coincide con ningún juego: no va en la tarjeta.', self.out)
+        self.assertEqual((disk['part'] / self.OTHER).read_bytes(), b'a factory video of another game')
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.again()        # and a write after that one is accepted
+        self.assert_ready(disk)
+
+    def test_criterion_13_undo_restores_the_video_that_was_replaced(self):
+        disk = self.card_with_videos(**{self.MINE: b'the factory video'})
+        before = tree(disk['part'])
+        self.video('contra.avi')
+        self.again()
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), self.AVI)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assert_ready(disk)
+
+    def test_criterion_13_a_video_taken_out_stays_on_the_card_and_the_old_one_comes_back_by_writing_it(self):
+        disk = self.card_with_videos(**{self.MINE: b'the factory video'})
+        self.video('contra.avi')
+        self.again()
+        (self.data / 'movies-propias' / 'contra.avi').unlink()
+        self.again()
+        self.again()        # still accepted: an earlier write left it there
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), self.AVI)
+        old = self.AVI + b' as GAME/movies has it'
+        self.video('contra.avi', old)
+        self.again()
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), old)
+        self.assert_ready(disk)
+
+    def test_criterion_13_a_write_cut_at_the_video_is_finished_and_undone(self):
+        disk = self.card_with_videos()
+        before = tree(disk['part'])
+        self.video('contra.avi')
+        replace = card.os.replace
+
+        def cut(src, dst):
+            if Path(dst).is_relative_to(disk['part']) and Path(dst).suffix == '.avi':
+                raise OSError('cut')
+            replace(src, dst)
+
+        with mock.patch.object(card.os, 'replace', cut):
+            self.assertEqual(self.update(), 1, self.out)
+        self.assertFalse((disk['part'] / self.MINE).exists())
+        self.again()
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), self.AVI)
+        self.assertEqual(self.undo('original'), 0, self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assert_ready(disk)
+
+    def test_criterion_13_a_video_that_cannot_be_read_stops_before_the_card_is_written(self):
+        disk = self.card_with_videos(**{self.MINE: b'the factory video'})
+        before = tree(disk['part'])
+        self.video('contra.avi')
+        path = self.data / 'movies-propias' / 'contra.avi'
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o600)
+        self.assertEqual(self.update(), 1, self.out)
+        self.assertIn('no puedo construir el paquete', self.out)
+        self.assertEqual(tree(disk['part']), before)
+        self.assert_ready(disk)
+
+    def test_criterion_13_a_file_that_is_not_an_avi_leaves_the_video_of_the_card_as_it_is(self):
+        disk = self.card_with_videos(**{self.MINE: b'the factory video'})
+        self.video('contra.avi', b'a renamed mp4')
+        self.again()
+        self.assertEqual((disk['part'] / self.MINE).read_bytes(), b'the factory video')
+        self.assertIn('Aviso: contra.avi no es un video .avi: no va en la tarjeta.', self.out)
 
 
 class InARow(Update):

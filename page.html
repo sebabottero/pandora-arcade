@@ -11,7 +11,7 @@ html{scrollbar-color:var(--line) var(--bg)}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.35 system-ui,sans-serif}
 header{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:12px max(16px,calc(50% - 480px)) 6px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-input{width:100%;min-height:56px;padding:0 16px;font:inherit;font-size:21px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;caret-color:var(--yellow)}
+input,select{width:100%;min-height:56px;padding:0 16px;font:inherit;font-size:21px;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;caret-color:var(--yellow)}
 input::placeholder{color:var(--mute)}
 input::-webkit-search-cancel-button{-webkit-appearance:none}
 #search{position:relative}
@@ -45,10 +45,10 @@ dialog::backdrop{background:#000a}
 dialog h2{margin:0 0 8px;font-size:21px}
 dialog p{margin:0 0 18px;white-space:pre-line}
 dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-#yes{background:var(--yellow);border-color:var(--yellow);color:#1a1500;font-weight:700}
+#yes,#add-yes{background:var(--yellow);border-color:var(--yellow);color:#1a1500;font-weight:700}
 #stopped,#failed{margin:0 0 10px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px}
 main{max-width:992px;margin:0 auto;padding:0 16px 48px}
-#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:16px;margin:12px 0 4px;color:var(--mute)}
+#summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 16px;margin:12px 0 4px;color:var(--mute)}
 #count{margin:0}
 #legend,#notice{font-size:14px}
 #notice{margin:12px 0 4px;color:var(--mute)}
@@ -59,6 +59,14 @@ ol.pages li:nth-child(10n+11){border-top:2px solid var(--mute)}
 li span{min-width:0;overflow-wrap:anywhere}
 li button{width:44px;padding:0;font-size:24px;color:var(--mute);background:none;border-color:transparent}
 li button[aria-pressed=true]{color:var(--yellow);background:none;border-color:transparent}
+li.added{grid-template-columns:4ch 1fr 44px 44px}
+li .out{font-size:18px}
+li.fresh{background:var(--panel);box-shadow:inset 3px 0 var(--yellow)}
+form label{display:block;margin-bottom:12px;color:var(--mute);font-size:15px}
+form label input,form select{margin-top:4px;min-height:48px;padding:0 12px;font-size:17px;background:var(--bg)}
+form input[type=file]{padding:6px}
+input::file-selector-button{min-height:34px;margin-right:10px;padding:0 10px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#add-error{margin:0 0 14px;padding:10px 14px;background:#4a1620;border:1px solid #ff8a9a;border-radius:10px;overflow-wrap:anywhere}
 #empty{padding:32px 0;text-align:center}
 #empty p{margin:0 0 16px;font-size:21px}
 footer{margin-top:24px;color:var(--mute);font-size:14px}
@@ -74,30 +82,44 @@ footer{margin-top:24px;color:var(--mute);font-size:14px}
 <div id="job" role="status" hidden><span id="spin" aria-hidden="true"></span><div><p id="job-title"></p><p id="job-text"></p></div><button id="job-close" type="button" aria-label="Cerrar el aviso">✕</button></div>
 </header>
 <main>
-<div id="summary"><p id="count" aria-live="polite">Cargando juegos…</p><span id="legend" hidden>La línea gruesa marca cada 10 juegos (una página de la consola).</span></div>
+<div id="summary"><p id="count" aria-live="polite">Cargando juegos…</p><button id="add" type="button">+ Agregar juego</button><span id="legend" hidden>La línea gruesa marca cada 10 juegos (una página de la consola).</span></div>
 <p id="notice" hidden></p>
 <ol id="list"></ol>
 <div id="empty" hidden><p id="why"></p><button id="clear" type="button">Borrar la búsqueda</button></div>
 <footer>No incluye Recientes, ni los favoritos que cambies después en la consola.</footer>
 </main>
+<dialog id="adding" aria-labelledby="adding-title"><h2 id="adding-title">Agregar juego</h2><form id="form">
+<label>Archivo (.nes, .gba o .zip de arcade)<input id="file" type="file" accept=".nes,.gba,.zip"></label>
+<label>Título (opcional)<input id="title" type="text" autocomplete="off" placeholder="El del nombre del archivo"></label>
+<label>Categoría<select id="category"><option value="">Sin elegir (Otros, o la que ya tenía)</option></select></label>
+<label id="emu-field" hidden>Emulador (opcional, un número)<input id="emu" type="text" inputmode="numeric" autocomplete="off" placeholder="Automático"></label>
+<p id="add-error" role="alert" hidden></p>
+<div><button id="add-no" type="button">Cancelar</button><button id="add-yes">Agregar</button></div></form></dialog>
 <dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p id="ask-text"></p><div><button id="no" type="button"></button><button id="yes" type="button"></button></div></dialog>
 <script nonce="NONCE">
 const $=id=>document.getElementById(id),num=x=>x.toLocaleString('es-AR');
 /* as added.glued: capitals and digits only */
 const glued=s=>s.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve(),unsent=0,busy=false;
+let games=[],tabs=[],notice='',tab=0,turn=Promise.resolve(),unsent=0,busy=false,sending=false;
+const UPLOAD=512*1024*1024;   /* as page.py */
 const rows=new Map(),waiting=new Map();   /* by id: each row, and the taps not answered yet */
 let early=false;const touched=new Set();  /* the list was drawn with taps not answered, and what was tapped since */
 function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 /* what was tapped last, until the server has answered it */
 function paint(game){
- const star=rows.get(game.id).lastChild,fav=waiting.get(game.id)?.fav??game.fav;
- star.ariaPressed=fav;star.textContent=fav?'★':'☆';star.disabled=busy;
+ const li=rows.get(game.id),star=li.lastChild,fav=waiting.get(game.id)?.fav??game.fav;
+ star.ariaPressed=fav;star.textContent=fav?'★':'☆';
+ for(const b of li.querySelectorAll('button'))b.disabled=busy;
 }
 function row(game){
  const li=el('li',''),star=el('button','');star.type='button';star.setAttribute('aria-label','Favorito: '+game.name);
  star.onclick=()=>tap(game.id,game.name,star.ariaPressed!='true');
- li.append(el('span',game.name),star);rows.set(game.id,li);paint(game);return li;
+ const name=el('span',game.name);li.append(name);
+ if(game.added){   /* only an added game can be taken out */
+  const out=el('button','✕');out.type='button';out.className='out';out.setAttribute('aria-label','Sacar: '+game.name);
+  out.onclick=()=>discard(game);li.className='added';name.append(' ',el('small','agregado'));li.append(out);
+ }
+ li.append(star);rows.set(game.id,li);paint(game);return li;
 }
 /* a new answer changes stars and numbers only: the list stays as it is until the tab or the search changes */
 function update(data){
@@ -151,7 +173,7 @@ function draw(again){
 /* the card: page.py runs card.py and keeps what became of it, so a reload finds it again */
 const DOING={read:'Trayendo las estrellas de la tarjeta…',write:'Pasando a la consola…'};
 function lock(on){
- busy=on;$('read').disabled=$('write').disabled=on;
+ busy=on;$('add').disabled=$('read').disabled=$('write').disabled=on;
  for(const id of rows.keys())repaint(id);
 }
 function panel(kind,title,text){
@@ -159,6 +181,11 @@ function panel(kind,title,text){
  $('job-title').textContent=title;$('job-text').textContent=text;
  $('spin').hidden=$('job-close').hidden=false;
  $(kind=='working'?'job-close':'spin').hidden=true;
+}
+/* a failed or half written card stays in sight: what was done goes under it */
+function done(title,text){
+ if($('job').hidden||!$('job').classList.contains('bad'))return panel('good',title,text);
+ $('job-text').textContent+=`\n\n${title}\n${text}`;
 }
 function working(action){lock(true);panel('working',DOING[action],'Escribí la contraseña de tu Mac en la ventana que se abrió. No saques la tarjeta ni cierres page.py.')}
 function result(job){
@@ -200,6 +227,62 @@ function card(action){
   ask(action=='read'?'Traer de la tarjeta':'Pasar a consola',why,'Probar otra vez','Cerrar',()=>card(action));
  });
 }
+/* games of the owner: page.py adds and removes them as pandora.py does */
+function zip(){return /\.zip$/i.test($('file').files[0]?.name||'')}
+function wrong(why){$('add-error').textContent=why;$('add-error').hidden=false}
+function uploading(on){
+ sending=on;$('add-yes').disabled=$('add-no').disabled=on;$('add-yes').textContent=on?'Agregando…':'Agregar';
+}
+function added(data){
+ const {id,category,emu,warnings}=data.new;
+ rows.delete(id);update(data);$('adding').close();
+ const game=games.find(g=>g.id==id),at=tabs.findIndex(([name])=>name==category);
+ tab=tabs[at]?.[1].some(i=>games[i]==game)?at:0;
+ $('q').value='';draw();
+ done('✓ Agregado: '+game.name,[`Está en ${category}. Llega a la consola con «Pasar a consola».`,
+  emu==null?'':`Emulador ${emu}, a probar en la consola. Otro: agregá el mismo .zip con otro número.`,
+  ...warnings.map(w=>'Aviso: '+w)].filter(Boolean).join('\n'));
+ const li=rows.get(id);li.classList.add('fresh');
+ pad();li.scrollIntoView({block:'center'});li.lastChild.focus({preventScroll:true});
+}
+function add(){
+ const file=$('file').files[0];
+ if(!file)return wrong('Elegí un archivo.');
+ if(file.size>UPLOAD)return wrong('El archivo es demasiado grande: el máximo son 512 MB.');
+ const headers={'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)};
+ for(const [name,value] of [['Title',$('title').value.trim()],['Category',$('category').value],['Emu',zip()?$('emu').value.trim():'']])
+  if(value)headers['X-'+name]=encodeURIComponent(value);
+ uploading(true);$('add-error').hidden=true;$('failed').hidden=true;
+ turn=turn.then(async()=>{
+  let data,why='page.py no respondió';
+  try{
+   const r=await fetch('add',{method:'POST',referrerPolicy:'same-origin',headers,body:file});
+   if(r.ok)data=await r.json();else why=await r.text()||'error '+r.status;
+  }catch{}
+  uploading(false);
+  if(data)return added(data);
+  wrong(why);if(!$('adding').open)$('adding').showModal();
+ });
+}
+function discard({id,name}){
+ ask('¿Sacar el juego?',`${name}\nSale de la lista y se borra su copia en el Mac. Si ya está en la tarjeta, el archivo queda ahí sin usarse.`,'Sacar','Cancelar',()=>{
+  turn=turn.then(async()=>{
+   let data,why='page.py no respondió';
+   try{
+    const r=await fetch('remove',{method:'POST',referrerPolicy:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    if(r.ok)data=await r.json();else why=await r.text()||'error '+r.status;
+   }catch{}
+   if(!data){$('failed').textContent=`No saqué ${name}: ${why}`;return $('failed').hidden=false}
+   rows.delete(id);update(data);draw(true);
+   done('✓ Sacado: '+name,'Deja de verse en la consola con «Pasar a consola».');
+  });
+ });
+}
+$('add').onclick=()=>{$('form').reset();$('emu-field').hidden=true;$('add-error').hidden=true;$('adding').showModal()};
+$('file').onchange=()=>{$('emu-field').hidden=!zip();$('add-error').hidden=true};
+$('form').onsubmit=e=>{e.preventDefault();if(!sending)add()};
+$('add-no').onclick=()=>$('adding').close();
+$('adding').oncancel=e=>{if(sending)e.preventDefault()};
 $('read').onclick=()=>card('read');
 $('write').onclick=()=>ask('¿Pasar a la consola?',(unsent?`★ ${num(unsent)} ${unsent==1?'cambio':'cambios'} de estrellas sin pasar.`:'No hay cambios de estrellas sin pasar.')+'\nSe vuelve a escribir la tarjeta. Tarda varios minutos: no la saques.','Pasar a consola','Cancelar',()=>card('write'));
 $('no').onclick=()=>$('ask').close();
@@ -209,13 +292,15 @@ $('q').oninput=()=>draw();
 $('q').onkeydown=e=>{if(e.key=='Escape'){e.preventDefault();clearSearch()}};
 $('clear').onclick=$('erase').onclick=clearSearch;
 /* the header wraps on a narrow screen: what is scrolled to must stay below it */
-new ResizeObserver(()=>document.documentElement.style.scrollPaddingTop=document.querySelector('header').offsetHeight+'px').observe(document.querySelector('header'));
+function pad(){document.documentElement.style.scrollPaddingTop=document.querySelector('header').offsetHeight+'px'}
+new ResizeObserver(pad).observe(document.querySelector('header'));
 setInterval(()=>fetch('ping').then(r=>$('stopped').hidden=r.ok,()=>$('stopped').hidden=false),3000);
 fetch('data').then(async r=>{
  if(!r.ok)throw new Error(await r.text());
  const data=await r.json();
  data.tabs.forEach(([name],i)=>{const b=el('button',name+' ');b.type='button';b.append(el('small',''));
   b.onclick=()=>{tab=i;$('q').value='';draw()};$('tabs').append(b)});
+ for(const [name] of data.tabs.slice(2))$('category').append(new Option(name,name));
  update(data);
  draw();
  follow();
